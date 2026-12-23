@@ -30,15 +30,19 @@ code yet.
 | [`docs/REFERENCE.md`](docs/REFERENCE.md) | Condensed formulas, formats, reference script map |
 | [`docs/STYLE.md`](docs/STYLE.md) | File style, coding conventions, testing, git rules |
 
-## Environment (planned)
+## Environment
+
+Requires Python 3.11+ and the GDAL Python bindings. With `uv` (recommended on
+Windows, wheels available for `gdal`):
 
 ```bash
-conda create -n heightpipe -c conda-forge python=3.11 gdal numpy pillow pytest
-conda activate heightpipe
-pip install -e ".[qet1,gui,lidar,dev]"
-python -m pytest -q
-ruff check src tests
+uv venv --python 3.12
+uv pip install -e ".[qet1,gui,lidar,dev]" gdal
+uv run pytest -q
+uv run ruff check src tests
 ```
 
-GDAL Python bindings (`osgeo`) come from the conda/OSGeo4W environment, not
-from pip. See `AGENTS.md` for details and Windows notes.
+Fallback if no GDAL wheel is available for your platform: conda-forge
+(`conda install -c conda-forge python=3.12 gdal`) or OSGeo4W Python.
+QGIS is not needed; CloudCompare/PDAL are optional and only for unclassified
+LiDAR ground filtering. See `AGENTS.md` for details and Windows notes.

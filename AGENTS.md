@@ -121,22 +121,32 @@ One module = one responsibility; no `utils.py` dumping grounds.
 
 ## Environment & dependencies
 
-- Python 3.11+.
-- **GDAL Python bindings (`osgeo`) come from the environment, not pip.**
-  Recommended (Windows/Linux/macOS):
+- Python 3.11+ (3.12 recommended). **On this machine the system Python is
+  3.10 and must not be used** — `pyproject.toml` requires >=3.11. `uv` is
+  installed; create the project venv with it:
 
   ```bash
-  conda create -n heightpipe -c conda-forge python=3.11 gdal numpy pillow pytest
-  conda activate heightpipe
-  pip install -e ".[qet1,gui,lidar]"
+  uv venv --python 3.12
+  uv pip install -e ".[qet1,gui,lidar,dev]" gdal
+  uv run pytest -q
+  uv run ruff check src tests
   ```
 
-  Alternative: OSGeo4W Python on Windows. GDAL is needed from Stage 1 on;
-  `formats/terrarium.py`, `formats/qet1.py`, `util/`, `core/` stay pure
-  numpy/Pillow/zstandard so unit tests run without GDAL where possible.
+  Use `uv run python ...` / `uv run pytest -q` (or activate `.venv`) so the
+  right interpreter (3.12 + GDAL + PySide6) is always used.
+- **GDAL Python bindings (`osgeo`, pip package `gdal`)** install as a wheel on
+  Windows via pip/uv (verified: GDAL 3.9.2 already in the system Python and
+  `gdal>=3.9` resolves for 3.12). Fallback only if no wheel is available for
+  your platform: conda-forge `gdal` or OSGeo4W Python. GDAL is needed from
+  Stage 1 on; `formats/terrarium.py`, `formats/qet1.py`, `util/`, `core/`
+  stay pure numpy/Pillow/zstandard so unit tests run without GDAL where
+  possible.
 - pip deps: `numpy`, `Pillow`, `zstandard` (QET1), `PySide6` (GUI),
-  `laspy` (LiDAR). CloudCompare and PDAL are optional external engines for
-  unclassified LiDAR only.
+  `laspy` + `requests` (LiDAR), `pytest` + `ruff` (dev). CloudCompare and
+  PDAL are **optional** external engines for unclassified LiDAR only — not
+  needed for classified datasets (we use `laspy` directly) and not installed
+  on this machine.
+- QGIS is **not** needed at any stage.
 - Windows: set `$env:PYTHONIOENCODING='utf-8'` for CLI tools that print
   non-ASCII output.
 

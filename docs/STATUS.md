@@ -97,9 +97,14 @@ Then proceed to Stage 1 in `PLAN.md`.
   downscaled; all-transparent tiles are skipped.
 - QET1 scale 4 covers ±8191.75 m; overflow tiles must be reported (with the
   tile's min/max elevation) and skipped, never silently corrupted.
-- `osgeo` (GDAL) is provided by the conda/OSGeo4W environment; do not add it
-  to `pyproject.toml` dependencies. Guard geo tests so pure unit tests can run
-  without GDAL.
+- `osgeo` (GDAL) is installed into the project venv explicitly
+  (`uv pip install gdal`; Windows wheels verified) — do not add it to
+  `pyproject.toml` dependencies. Fallback: conda-forge/OSGeo4W. Guard geo
+  tests so pure unit tests can run without GDAL.
+- Setup on this machine: system Python is 3.10 (too old for `>=3.11`); use
+  `uv venv --python 3.12` + `uv pip install -e ".[qet1,gui,lidar,dev]" gdal`
+  and run tools via `uv run ...`. QGIS is never needed; CloudCompare/PDAL are
+  optional and not installed (classified LiDAR uses `laspy`).
 - Repo root is `C:\Users\stopi\Desktop\qet1\heightpipe` on this machine;
   reference material is one level up (`../Heightdata docs official/`,
   `../terra-qet1-implementation/`, `../proprietary/`, `../test_input/`,
