@@ -1,109 +1,143 @@
 # HeightPipe — Staged Build Plan
 
-Build order is strict: each stage ends with runnable code, tests, and a commit.
-No stage depends on code from a later stage. GUI work starts only after the
-headless core is proven on real data.
+> **How to use this plan:** take the first unchecked task in the current stage
+> (see `docs/STATUS.md` for the live "next task"), implement it in small
+> modules, add tests, run `pytest`, commit `Stage N: <summary>`, then tick the
+> box here and update `docs/STATUS.md`. Do not start the next stage until the
+> current stage's acceptance criteria pass.
 
-Legend: **Deliverables** / **Acceptance** / **Tests**.
+Build order is strict: every stage ends with runnable code, tests, and a
+commit. No stage depends on code from a later stage. GUI work starts only
+after the headless core is proven on real data.
 
 ---
 
 ## Stage 0 — Scaffold & foundations
 
 **Deliverables**
-- Repo layout (`src/heightpipe/...`, `tests/...`), `pyproject.toml`, `.gitignore`.
-- `core/models.py`: `Bounds`, `TileRange`, `DatasetSpec`, `StageResult`,
-  `TileStats`, `OutputFormat` enum (`PNG`, `QET1`).
-- `core/errors.py`, `core/paths.py`, `core/events.py` (progress event +
-  cancel token), `core/logging_setup.py`.
-- `config/settings.py`: typed settings with `output_format: "png"` default,
-  `qet1_scale=4`, `zstd_level=3`, `resampling="near"`, `workers`;
-  load/save to a user config file (TOML/JSON).
-- `util/atomic.py` (temp file + `os.replace`), `util/humanize.py`.
-- Minimal `cli.py` argument parser stub.
+- [x] Repo layout (`src/heightpipe/...`, `tests/...`), `pyproject.toml`,
+  `.gitignore`, `README.md`, `AGENTS.md`, `PLAN.md`, `docs/`.
+- [ ] `core/models.py`: `OutputFormat` (`PNG="png"`, `QET1="qet1"`), `Bounds`
+  (WGS84 + `format_bounds_txt()` + validation), `TileRange` (with
+  `tile_count`), `DatasetSpec`, `TileStats`, `StageResult`, `ProgressEvent`.
+- [ ] `core/errors.py`: `HeightPipeError` + specific subclasses.
+- [ ] `core/events.py`: `ProgressEvent`, `CancelToken`, progress callback type.
+- [ ] `core/logging_setup.py`: logger config + optional GUI sink callback.
+- [ ] `core/paths.py`: dataset/tile/bounds path helpers.
+- [ ] `config/settings.py`: typed settings — `output_format="png"` default,
+  `qet1_scale=4`, `zstd_level=3`, `resampling="near"`, `resolution=256`,
+  `workers=None`; load/save JSON in per-user config dir.
+- [ ] `config/defaults.py`: constants (`HALF_CIRCUMFERENCE`, defaults).
+- [ ] `util/atomic.py`: temp-file + `os.replace` text/bytes writers.
+- [ ] `util/humanize.py`: bytes/duration/ETA formatting.
+- [ ] `util/jsonio.py`: `read_json` (BOM-tolerant `utf-8-sig`), atomic write.
+- [ ] `cli.py`: argparse `--help` + subcommand stubs (exit 2, "not implemented").
+- [ ] `__main__.py`: calls `cli.main()` until Stage 5.
+- [ ] Tests: `tests/unit/test_models.py`, `test_settings.py`, `test_atomic.py`,
+  `test_events.py`, `test_bounds_format.py`.
 
 **Acceptance:** `python -m pytest -q` passes; `python -m heightpipe.cli --help`
-works; settings round-trip in a temp dir; no Qt imports in core modules.
-
-**Tests:** settings defaults/round-trip; atomic write; event/cancel semantics.
+works; settings round-trip in a temp dir; bounds formatting matches the
+reference sample; no Qt imports outside `gui/`.
 
 ---
 
 ## Stage 1 — Raster inspection & preparation (headless)
 
+**Files:** `geo/gdal_env.py`, `geo/inspect.py`, `geo/crs.py`, `geo/nodata.py`,
+`geo/fix_flip.py`, `geo/vrt.py`, `geo/warp.py`, `geo/stats.py`, `geo/zoom.py`,
+`geo/footprint.py` (tile grid math), `pipeline/prepare_stage.py`, CLI
+`inspect`/`prepare`.
+
 **Deliverables**
-- `geo/gdal_env.py`: GDAL config (cache, exceptions, thread safety).
-- `geo/inspect.py`: discover `.tif/.tiff/.img` recursively; per-file summary
-  (CRS present?, EPSG, pixel size, N-S sign, nodata, size, bands); dataset
-  aggregate summary (common CRS, bounds, resolution, min/max).
-- `geo/crs.py`: set/read projection on a working copy; transform bounds to
-  WGS84; reject/handle missing CRS with a clear error.
-- `geo/nodata.py`: set NoData on a working copy; detect "no nodata defined".
-- `geo/fix_flip.py`: detect positive N-S pixel size and rewrite a corrected
-  copy (never overwrite the user's source in place by default).
-- `geo/vrt.py`: build source VRT (highest resolution, bilinear, VRT NoData
-  from manual value or first source, `nan` fallback) and warp to EPSG:3857.
-- `geo/stats.py`: min/max elevation (floor/ceil), resolution, feet conversion.
-- `geo/zoom.py`: zoom suggestion `156543.03392 * cos(lat) / 2^z`, tile range
-  for a zoom, WGS84 bounds of the warped dataset.
-- CLI: `inspect`, `prepare` subcommands producing a clean `dem/` working set
-  and a `dataset.json` describing it.
+- [ ] `geo/gdal_env.py`: GDAL config (exceptions on, cache, thread safety).
+- [ ] `geo/inspect.py`: discover `.tif/.tiff/.img` recursively; per-file
+  summary (CRS present?, EPSG, pixel size, N-S sign, NoData, bands, size);
+  dataset aggregate (common CRS, extent, resolution, min/max).
+- [ ] `geo/crs.py`: read/set projection on a working copy; transform bounds to
+  WGS84; clear error when CRS is missing.
+- [ ] `geo/nodata.py`: detect missing/incorrect NoData; set on a working copy.
+- [ ] `geo/fix_flip.py`: detect positive N-S pixel size; rewrite corrected copy
+  (never mutate the source by default).
+- [ ] `geo/vrt.py`: build source VRT (`resolution="highest"`, bilinear,
+  VRTNodata = manual value → first source NoData → `nan`).
+- [ ] `geo/warp.py`: warp VRT to EPSG:3857 (VRT or GTiff at target res).
+- [ ] `geo/stats.py`: min/max elevation (floor/ceil), feet→metres option.
+- [ ] `geo/zoom.py`: zoom suggestion `156543.03392 * cos(lat) / 2^z`;
+  resolution at zoom.
+- [ ] `geo/footprint.py`: tile range for a zoom from mercator bounds; tile
+  bounds; WGS84 bounds from warped raster.
+- [ ] `pipeline/prepare_stage.py`: runs the above on a source folder into a
+  clean `dem/` working set + `dataset.json` (inputs, CRS, bounds, zoom, stats).
+- [ ] CLI `inspect` and `prepare` subcommands (JSON output + human summary).
 
-**Acceptance:** on a synthetic GeoTIFF, `prepare` yields a 3857 VRT with
-correct bounds/zoom suggestion; flipped/nodata/missing-CRS cases are handled
-on copies; no source file is mutated.
+**Acceptance:** on a synthetic GeoTIFF, `prepare` yields a 3857 VRT with correct
+bounds/zoom suggestion; flipped/NoData/missing-CRS cases handled on copies; no
+source file is mutated.
 
-**Tests:** synthetic raster fixtures (tmp_path, written with GDAL); zoom math
-unit tests; flip/nodata/projection round-trips.
+**Tests:** synthetic raster fixtures in `tmp_path` (written with GDAL); zoom
+and tile-range math unit tests; flip/nodata/projection round-trips.
 
 ---
 
 ## Stage 2 — Formats & tiling core
 
+**Files:** `formats/base.py`, `formats/terrarium.py`, `formats/qet1.py`,
+`formats/registry.py`, `tiling/plan.py`, `tiling/sampler.py`,
+`tiling/writer.py`, `tiling/state.py`, `tiling/runner.py`, CLI `tile`.
+
 **Deliverables**
-- `formats/base.py`: `TileFormat` protocol (`ext`, `encode(elev, nodata, path,
-  settings)`, `decode(path)`, `validate(path)`).
-- `formats/terrarium.py`: Terrarium RGBA PNG encode/decode (default).
-- `formats/qet1_adapter.py`: full QET1 encode/decode/validate (port or wrap
-  the reference codec; overflow guard; atomic write). Only importable/usable
-  when `zstandard` is available.
-- `formats/registry.py`: resolve format by name + capability detection.
-- `tiling/plan.py`: tile grid from bounds + zoom; empty-range detection.
-- `tiling/sampler.py`: read a 256×256 tile window from the warped source with
-  resampling (`near` default), return elevation float array + nodata mask.
-- `tiling/writer.py`: skip all-NoData tiles, atomic write, resume validity
-  check, per-tile stats collection.
-- `tiling/state.py`: resumable state file per dataset (JSON).
-- `tiling/runner.py`: `ProcessPoolExecutor` runner, progress callbacks, cancel.
-- CLI: `tile` subcommand.
+- [ ] `formats/base.py`: `TileFormat` protocol — `ext`, `encode(elev, nodata,
+  path, settings)`, `decode(path) -> (elev, nodata_mask)`, `validate(path)`.
+- [ ] `formats/terrarium.py`: Terrarium RGBA PNG encode/decode (default).
+- [ ] `formats/qet1.py`: QET1 encode/decode/header check per `docs/REFERENCE.md`
+  (overflow guard; atomic write; scale/level args). Decision D6: self-contained
+  implementation from spec; cross-check against the reference codec in tests
+  when available.
+- [ ] `formats/registry.py`: `get_format(name)`; `qet1_available()` probe
+  (`zstandard` import); readable error if unavailable.
+- [ ] `tiling/plan.py`: tile grid from bounds + zoom; empty-range detection.
+- [ ] `tiling/sampler.py`: 256×256 window read from warped source with
+  resampling (`near` default); returns float elevation + nodata mask; empty
+  tile detection.
+- [ ] `tiling/writer.py`: skip all-NoData tiles, atomic write via format,
+  resume validity check, per-tile stats.
+- [ ] `tiling/state.py`: resumable per-dataset state JSON.
+- [ ] `tiling/runner.py`: `ProcessPoolExecutor` runner, progress events,
+  cancel, worker count.
+- [ ] CLI `tile` subcommand (`--format png|qet1`, `--scale`, `--workers`,
+  `--resume`).
 
-**Acceptance:** a small synthetic DEM tiles correctly in both PNG and QET1;
-PNG decodes back to the source elevation within 1/256 m; QET1 within
-`1/scale`; empty tiles skipped; interrupt + rerun resumes and produces the
-same tile set; extension matches chosen format.
+**Acceptance:** synthetic DEM tiles correctly in both PNG and QET1; PNG
+decodes to source elevation within 1/256 m; QET1 within `1/scale`; empty tiles
+skipped; interrupt + rerun resumes to the same tile set; extension matches the
+chosen format; QET1 unavailable → clear error, PNG unaffected.
 
-**Tests:** encode/decode round-trip both formats (incl. nodata, negative
-elevations, overflow rejection); tile range math; resume behavior; parallel
-runner on tiny fixture.
+**Tests:** encode/decode round-trip both formats (nodata, negative elevations,
+overflow rejection); tile range math; resume behavior; parallel runner on a
+tiny fixture; cross-check QET1 against reference codec if present.
 
 ---
 
 ## Stage 3 — Output layout, bounds file, verification
 
-**Deliverables**
-- `pipeline/bounds_out.py`: write `<out>/<Name>/bounds.txt` in the
-  Pterodactyl-compatible single-line format (EPSG:4326), only after success.
-- `pipeline/verify_stage.py`: expected vs actual tile count, missing tiles,
-  NoData %, format decode check, QET1 round-trip max error report.
-- `pipeline/orchestrator.py`: run prepare → tile → verify; emits events.
-- `cli.py`: `run` end-to-end command with `--format png|qet1`, `--zoom`,
-  `--scale`, `--workers`, `--resume`, `--dry-run`.
-- Output folder layout validated against `../test_input` expectations
-  (folder containing `bounds.txt` + numeric zoom dir + `x/y.<ext>`).
+**Files:** `pipeline/bounds_out.py`, `pipeline/verify_stage.py`,
+`pipeline/orchestrator.py`, CLI `run`.
 
-**Acceptance:** CLI `run` on a synthetic source produces a dataset folder that
-a mock of `process_pterodactyl`'s folder/bounds/zoom discovery accepts; works
-for PNG and QET1; verification report is clean; no `heights.json` touched.
+**Deliverables**
+- [ ] `pipeline/bounds_out.py`: write `<out>/<Name>/bounds.txt` (single line,
+  Pterodactyl-compatible, EPSG:4326), only after tiling succeeds.
+- [ ] `pipeline/verify_stage.py`: expected vs actual tile count, missing tiles,
+  NoData %, per-format decode check, QET1 round-trip max error report.
+- [ ] `pipeline/orchestrator.py`: run prepare → tile → verify; emits events.
+- [ ] CLI `run` end-to-end: `--source`, `--out`, `--name`, `--format png|qet1`,
+  `--zoom`, `--scale`, `--workers`, `--resume`, `--dry-run`.
+- [ ] Layout compatibility check against `../test_input` expectations (folder
+  with bounds txt + numeric zoom dir + `x/y.<ext>`).
+
+**Acceptance:** CLI `run` on a synthetic source produces a dataset folder
+accepted by a mock of the processor's folder/bounds/zoom discovery; works for
+PNG and QET1; verification report clean; `heights.json` never touched.
 
 **Tests:** bounds.txt parse compatibility; verify catches missing/corrupt
 tiles; end-to-end integration test for both formats.
@@ -112,45 +146,52 @@ tiles; end-to-end integration test for both formats.
 
 ## Stage 4 — LiDAR preparation (classified-first)
 
-**Deliverables**
-- `lidar/discover.py`: scan `.las/.laz` recursively; file metadata (point
-  count, bounds, CRS if present).
-- `lidar/classification.py`: with `laspy`, histogram of classification codes
-  with counts; select ground codes/range; fast point filter.
-- `lidar/cloudcompare.py`: headless CLI wrapper (rasterize, optional CSF,
-  classified `-FILTER_SF`), path/parameter validation, error capture.
-- `lidar/pdal_ground.py`: optional PDAL CSF backend for unclassified data
-  (capability detection; graceful "not installed").
-- `lidar/rasterize.py`: cloud → GeoTIFF (grid step, nodata default −32768),
-  feeding the Stage 1 pipeline.
-- `lidar/tuning.py`: pure API for sample-tile selection and running filter
-  variants on a subsample (used later by the GUI tuning panel).
+**Files:** `lidar/discover.py`, `lidar/classification.py`,
+`lidar/cloudcompare.py`, `lidar/pdal_ground.py`, `lidar/rasterize.py`,
+`lidar/tuning.py`.
 
-**Acceptance:** on a tiny synthetic LAS (written with laspy), classified path
-extracts ground points and produces a DEM; CloudCompare/PDAL wrappers fail
-with clear messages when binaries are absent; unclassified path is optional.
+**Deliverables**
+- [ ] `lidar/discover.py`: scan `.las/.laz` recursively; metadata (point
+  count, bounds, CRS if present).
+- [ ] `lidar/classification.py`: `laspy` histogram of classification codes +
+  counts; select ground codes/range; fast point filter.
+- [ ] `lidar/rasterize.py`: ground points → GeoTIFF (grid step, cell min/avg z,
+  NoData default −32768) feeding Stage 1.
+- [ ] `lidar/cloudcompare.py`: headless CLI wrapper (rasterize, optional CSF,
+  classified filter), argument validation, error capture.
+- [ ] `lidar/pdal_ground.py`: optional PDAL CSF backend; graceful "not
+  installed" capability check.
+- [ ] `lidar/tuning.py`: sample-tile selection + run filter variants on a
+  subsample (pure API used by the GUI tuning panel later).
+
+**Acceptance:** tiny synthetic LAS (written with `laspy`) classified path
+extracts ground points and produces a DEM; wrappers give clear errors when
+binaries are absent; unclassified path optional.
 
 **Tests:** classification histogram/filter; LAS fixture end-to-end; wrapper
-argument construction (no subprocess needed); missing-binary handling.
+argument construction (no subprocess); missing-binary handling.
 
 ---
 
 ## Stage 5 — GUI foundation
 
+**Files:** `gui/app.py`, `gui/main_window.py`, `gui/workers.py`,
+`gui/settings_dialog.py`, `gui/pages/source_page.py`, `inspect_page.py`,
+`zoom_page.py`, `run_page.py`, `__main__.py`.
+
 **Deliverables**
-- `gui/app.py` + `__main__.py`: QApplication bootstrap, single main window.
-- `gui/main_window.py`: wizard shell (pages stack), menu, settings dialog.
-- `gui/workers.py`: bridge between Qt and core runners (progress signals,
-  cancel, error dialog) — no core logic in GUI.
-- `gui/pages/`: `source_page` (pick folder(s), dataset name), `inspect_page`
-  (summary + one-click fixes), `zoom_page` (auto zoom, tile count, est. size,
-  format selector default PNG with QET1 opt-in), `run_page` (progress, ETA,
-  failures list, log pane, cancel/resume).
-- Settings dialog: output format (PNG default / QET1 toggle disabled if
-  zstandard missing), QET1 scale + zstd level, workers.
+- [ ] `gui/app.py` + `__main__.py`: QApplication bootstrap, main window.
+- [ ] `gui/main_window.py`: wizard shell (page stack), menu, settings dialog.
+- [ ] `gui/workers.py`: Qt ↔ core bridge (progress signals, cancel, error
+  dialog); no core logic in GUI.
+- [ ] Pages: source (folder(s), dataset name), inspect (summary + one-click
+  fixes), zoom (auto zoom, tile count, estimated size, format selector default
+  PNG / QET1 opt-in), run (progress, ETA, failures, log pane, cancel/resume).
+- [ ] Settings dialog: output format (QET1 disabled if `zstandard` missing),
+  QET1 scale + zstd level, workers.
 
 **Acceptance:** GUI runs end-to-end on the synthetic fixture in both formats;
-UI stays responsive; cancel stops workers; errors shown as readable dialogs.
+UI stays responsive; cancel stops workers; errors are readable dialogs.
 
 **Tests:** non-GUI tests for worker bridge payloads; manual smoke checklist in
 `docs/gui-smoke.md`.
@@ -159,17 +200,22 @@ UI stays responsive; cancel stops workers; errors shown as readable dialogs.
 
 ## Stage 6 — Preview & maps
 
-**Deliverables**
-- `preview/hillshade.py`, `preview/colormap.py`: elevation array → RGBA preview.
-- `preview/tiles.py`: decode a PNG or QET1 tile into elevation + nodata for
-  preview; stats per tile.
-- `preview/profile.py`: cross-section profile along a drawn line.
-- GUI: `widgets/tile_view.py` (tile preview, zoom/pan, nodata + overflow
-  highlighting), `widgets/map_view.py` (tile grid over bounds rectangle, click
-  tile), `pages/preview_page.py` (sample tiles, profile, bounds overlay).
+**Files:** `preview/hillshade.py`, `preview/colormap.py`, `preview/tiles.py`,
+`preview/profile.py`, `gui/widgets/tile_view.py`, `gui/widgets/map_view.py`,
+`gui/pages/preview_page.py`.
 
-**Acceptance:** preview works for both formats and matches source DEM
-visually; nodata/void tiles highlighted; overflow tiles flagged with min/max.
+**Deliverables**
+- [ ] `preview/hillshade.py`, `preview/colormap.py`: elevation → RGBA preview.
+- [ ] `preview/tiles.py`: decode PNG or QET1 tile into elevation + nodata for
+  preview; per-tile stats.
+- [ ] `preview/profile.py`: cross-section along a drawn line.
+- [ ] `gui/widgets/tile_view.py`: tile preview, zoom/pan, NoData/overflow
+  highlighting.
+- [ ] `gui/widgets/map_view.py`: tile grid over bounds rectangle, click tile.
+- [ ] `gui/pages/preview_page.py`: sample tiles, profile, bounds overlay.
+
+**Acceptance:** preview works for both formats and matches the source DEM
+visually; void tiles highlighted; overflow tiles flagged with min/max.
 
 **Tests:** hillshade/colormap pure functions; QET1 vs PNG decode consistency;
 profile interpolation.
@@ -178,36 +224,39 @@ profile interpolation.
 
 ## Stage 7 — GUI verify & LiDAR tuning panel
 
+**Files:** `gui/pages/verify_page.py`, `gui/pages/lidar_page.py`,
+`gui/controllers/` (testable controller functions).
+
 **Deliverables**
-- `gui/pages/verify_page.py`: verification report, per-tile error browser,
-  bounds display + copy button.
-- `gui/pages/lidar_page.py`: classification code picker (histogram), ground
-  filter params (scene, cloth resolution, threshold), sample tile selector,
+- [ ] `verify_page.py`: verification report, per-tile error browser, bounds
+  display + copy button.
+- [ ] `lidar_page.py`: classification code picker (histogram), ground filter
+  params (scene, cloth resolution, threshold), sample tile selector,
   run-on-sample with before/after hillshade + profile preview, accept → config.
-- Wire LiDAR stage into wizard (skipped automatically for pure raster inputs).
+- [ ] Wire LiDAR stage into the wizard (auto-skipped for pure raster inputs).
 
-**Acceptance:** classified dataset flows through GUI from LAS to tiles + bounds
-with preview; unclassified tuning panel shows a visible improvement and
-persists params.
+**Acceptance:** classified LAS flows through GUI from LAS to tiles + bounds
+with preview; unclassified tuning panel shows visible improvement and persists
+params.
 
-**Tests:** tuning job API with fake backend; params serialization; GUI logic
-separated into testable controller functions.
+**Tests:** tuning job API with fake backend; params serialization; controller
+logic separated from widgets and tested.
 
 ---
 
 ## Stage 8 — Polish, docs, packaging
 
 **Deliverables**
-- User docs (`README.md`, quickstart, format notes: PNG vs QET1).
-- Robust error messages and edge cases (long paths, read-only output,
-  interrupted writes, corrupt sources, huge elevation ranges).
-- Performance pass (worker count defaults, GDAL cache, batching) measured on
-  a real dataset.
-- Packaging decision (conda env / PyInstaller notes) and release checklist.
-- Final QA on at least one real country dataset in both formats.
+- [ ] User docs (`README.md` quickstart, PNG vs QET1 notes).
+- [ ] Robust errors/edge cases: long paths, read-only output, interrupted
+  writes, corrupt sources, huge elevation ranges, missing GDAL.
+- [ ] Performance pass measured on a real dataset (worker defaults, GDAL
+  cache, batching, per-tile reads).
+- [ ] Packaging notes (conda env / PyInstaller) + release checklist.
+- [ ] Final QA on one real country dataset in both formats.
 
-**Acceptance:** fresh environment can install/run from README; real dataset
-tiles + bounds accepted by downstream processor; resume after kill works.
+**Acceptance:** fresh environment installs/runs from README; real dataset
+tiles + bounds accepted by the downstream processor; resume after kill works.
 
 ---
 
@@ -215,10 +264,9 @@ tiles + bounds accepted by downstream processor; resume after kill works.
 
 - **GDAL install friction** → document conda-forge/OSGeo4W; fail early with a
   clear message at startup.
-- **Huge elevation range / LUT-less encoder** → we encode directly with numpy;
-  no giant LUT.
+- **Huge elevation range** → direct numpy encoding; no giant LUT.
 - **QET1 overflow** → reject tile, report elevation range, suggest lower scale.
-- **Windows paths/long paths** → use `pathlib`, avoid deep temp paths.
+- **Windows paths/long paths** → `pathlib`, avoid deep temp paths.
 - **Resume correctness** → validate existing tile with the chosen format before
-  skipping; never trust file existence alone.
-- **Memory on large rasters** → per-tile window reads; avoid loading full DEM.
+  skipping; never trust existence alone.
+- **Memory on large rasters** → per-tile window reads; never load the full DEM.
