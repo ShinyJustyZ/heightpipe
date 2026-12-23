@@ -33,6 +33,7 @@ class TileState:
     tiles_failed: int = 0
     bytes_written: int = 0
     failures: list[dict[str, Any]] = field(default_factory=list)
+    empty_tiles: list[str] = field(default_factory=list)
     complete: bool = False
 
     def to_dict(self) -> dict[str, Any]:
@@ -48,6 +49,7 @@ class TileState:
             "tiles_failed": self.tiles_failed,
             "bytes_written": self.bytes_written,
             "failures": list(self.failures),
+            "empty_tiles": list(self.empty_tiles),
             "complete": self.complete,
         }
 
@@ -67,6 +69,7 @@ class TileState:
                 tiles_failed=int(data.get("tiles_failed", 0)),
                 bytes_written=int(data.get("bytes_written", 0)),
                 failures=list(data.get("failures", [])),
+                empty_tiles=list(data.get("empty_tiles", [])),
                 complete=bool(data.get("complete", False)),
             )
         except (KeyError, TypeError, ValueError) as exc:

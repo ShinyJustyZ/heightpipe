@@ -141,6 +141,7 @@ def _apply_outcome(state: TileState, stats: TileStats, outcome: TileOutcome) -> 
     elif outcome.status == STATUS_EMPTY:
         stats.tiles_skipped_empty += 1
         state.tiles_skipped_empty += 1
+        state.empty_tiles.append(f"{outcome.x}/{outcome.y}")
     elif outcome.status == STATUS_EXISTING:
         stats.tiles_skipped_existing += 1
         state.tiles_skipped_existing += 1

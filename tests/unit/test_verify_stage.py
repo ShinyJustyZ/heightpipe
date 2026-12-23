@@ -11,6 +11,7 @@ from heightpipe.formats.registry import get_format
 from heightpipe.pipeline.bounds_out import write_bounds
 from heightpipe.pipeline.verify_stage import verify_dataset
 from heightpipe.tiling.plan import TilePlan
+from heightpipe.tiling.state import fresh_state, save_state, state_path
 
 ZSTD = importlib.util.find_spec("zstandard") is not None
 
@@ -58,3 +59,16 @@ def test_verify_catches_missing_corrupt_and_bounds_mismatch(tmp_path):
     report2 = verify_dataset(out, plan, "png", settings)
     assert not report2.bounds_ok
     assert any("bounds.txt" in issue for issue in report2.issues)
+
+
+def test_verify_treats_state_recorded_empty_tiles_as_skipped(tmp_path):
+    settings = Settings(output_format="png", resolution=16)
+    out, plan, fmt = _make_dataset(tmp_path, "png", settings)
+    (out / "1" / "1" / "0.png").unlink()
+    state = fresh_state(1, "png", 4, 16, 2)
+    state.empty_tiles = ["1/0"]
+    save_state(state_path(out), state)
+    report = verify_dataset(out, plan, "png", settings)
+    assert report.ok, report.issues
+    assert report.actual_tiles == 1 and report.skipped_empty == 1
+    assert report.missing == []

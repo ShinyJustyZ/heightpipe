@@ -220,7 +220,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         print(
             f"verify: {'OK' if report.ok else 'FAILED'} "
             f"tiles={report.actual_tiles}/{report.expected_tiles} "
-            f"nodata={report.nodata_fraction * 100:.1f}%"
+            f"empty={report.skipped_empty} nodata={report.nodata_fraction * 100:.1f}%"
         )
         if report.qet1_max_error is not None:
             print(f"qet1 max error: {report.qet1_max_error:.6f} m")
@@ -284,7 +284,10 @@ def cmd_verify(args: argparse.Namespace) -> int:
     else:
         print(f"dataset: {dataset}")
         print(f"verify: {'OK' if report.ok else 'FAILED'} format={fmt_name} zoom={zoom}")
-        print(f"tiles: {report.actual_tiles}/{report.expected_tiles} expected")
+        print(
+            f"tiles: {report.actual_tiles}/{report.expected_tiles} expected "
+            f"(skipped empty={report.skipped_empty})"
+        )
         print(
             f"missing={len(report.missing)} corrupt={len(report.corrupt)} "
             f"unexpected={len(report.unexpected)} bounds_ok={report.bounds_ok} "

@@ -163,6 +163,14 @@ Working CLI now:
 - **D18 (Stage 3):** CLI `tile` also writes `bounds.txt` on successful tiling
   (same atomic writer) so intermediate prepare+tile use still satisfies the
   output layout contract.
+- **D19 (Stage 3 fix):** Tiling state records skipped all-NoData tile coords in
+  `empty_tiles`; `verify` excludes them from missing (by re-sampling the source
+  when `--source` is given, else via state) and reports `skipped_empty`.
+  Without this, real datasets with empty edge tiles falsely failed verify.
+  Verified on `../sample_provider_dataset_tiff`: zoom 16 plan 5500 tiles,
+  4703 PNG written, 797 empty skipped, 0 failed, verify OK (nodata 3.2%,
+  bounds `minX: 10.2727822, minZ: 58.9683846, maxX: 10.5699216,
+  maxZ: 59.2462658`, output `out/SampleProvider/`, git-ignored).
 
 ## Known gotchas / hints
 

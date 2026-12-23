@@ -17,6 +17,7 @@ from heightpipe.formats.registry import get_format
 from heightpipe.pipeline.bounds_out import bounds_match, parse_bounds_txt
 from heightpipe.tiling.plan import TilePlan
 from heightpipe.tiling.sampler import TileSampler
+from heightpipe.tiling.state import load_state, state_path
 
 TOLERANCE_MARGIN = 0.001
 
@@ -31,6 +32,7 @@ class VerifyReport:
     format_name: str
     expected_tiles: int
     actual_tiles: int
+    skipped_empty: int = 0
     missing: list[str] = field(default_factory=list)
     unexpected: list[str] = field(default_factory=list)
     corrupt: list[dict[str, str]] = field(default_factory=list)
@@ -54,6 +56,7 @@ class VerifyReport:
             "format": self.format_name,
             "expected_tiles": self.expected_tiles,
             "actual_tiles": self.actual_tiles,
+            "skipped_empty": self.skipped_empty,
             "missing": list(self.missing),
             "unexpected": list(self.unexpected),
             "corrupt": list(self.corrupt),
@@ -151,6 +154,46 @@ def _decode_tile(
             max_error_box[0] = max(max_error_box[0], err)
 
 
+def _tile_xy(rel: str) -> tuple[int, int]:
+    parts = Path(rel).with_suffix("").parts
+    return int(parts[-2]), int(parts[-1])
+
+
+def _split_missing(
+    candidates: list[str],
+    zoom: int,
+    dataset_dir: Path,
+    sampler: TileSampler | None,
+    report: VerifyReport,
+) -> None:
+    """Separate expected all-NoData skipped tiles (state or source) from real gaps."""
+    state = load_state(state_path(dataset_dir))
+    known_empty = set(state.empty_tiles) if state is not None else set()
+    remaining: list[str] = []
+    skipped = 0
+    for rel in candidates:
+        try:
+            x, y = _tile_xy(rel)
+        except (ValueError, IndexError):
+            remaining.append(rel)
+            continue
+        if sampler is not None:
+            try:
+                sample = sampler.read_tile(zoom, x, y)
+            except (HeightPipeError, ValueError):
+                remaining.append(rel)
+                continue
+            if sample.is_empty:
+                skipped += 1
+                continue
+        elif f"{x}/{y}" in known_empty:
+            skipped += 1
+            continue
+        remaining.append(rel)
+    report.skipped_empty = skipped
+    report.missing = remaining
+
+
 def verify_dataset(
     dataset_dir: Path | str,
     plan: TilePlan,
@@ -192,17 +235,19 @@ def verify_dataset(
     actual_paths = sorted(p for p in root.rglob(f"*{fmt.ext}") if p.is_file())
     actual = {p.relative_to(ds).as_posix(): p for p in actual_paths}
     report.actual_tiles = len(actual)
-    report.missing = sorted(set(expected) - set(actual))
     report.unexpected = sorted(set(actual) - set(expected))
-    if report.missing:
-        report.issues.append(f"{len(report.missing)} expected tile(s) are missing")
     if report.unexpected:
         report.issues.append(f"{len(report.unexpected)} unexpected tile(s) found")
     sampler: TileSampler | None = None
     max_error_box = [0.0]
+    ordered: list[str] = []
     if source_path is not None:
         sampler = TileSampler(source_path, settings)
     try:
+        candidates = sorted(set(expected) - set(actual))
+        _split_missing(candidates, zoom, ds, sampler, report)
+        if report.missing:
+            report.issues.append(f"{len(report.missing)} expected tile(s) are missing")
         ordered = [rel for rel in sorted(actual) if rel in expected]
         for rel in ordered:
             _decode_tile(actual[rel], rel, fmt, settings, sampler, report, max_error_box)
