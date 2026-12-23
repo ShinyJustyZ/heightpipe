@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "heightpipe"
+version = "0.1.0"
+description = "Raw height data to web-mercator elevation tiles (Terrarium PNG / QET1) + bounds file"
+requires-python = ">=3.11"
+dependencies = [
+    "numpy>=1.24",
+    "Pillow>=9.0",
+]
+
+[project.optional-dependencies]
+qet1 = ["zstandard>=0.19"]
+gui = ["PySide6>=6.5"]
+lidar = ["laspy>=2.4", "requests>=2.28"]
+
+[project.scripts]
+heightpipe = "heightpipe.__main__:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

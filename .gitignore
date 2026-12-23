@@ -1,0 +1,29 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Project outputs / user data
+out/
+*.tif
+*.tiff
+*.img
+*.las
+*.laz
+*.qet1
+*.aux.xml
+test_run/
+tmp/
+
+# OS / editors
+Thumbs.db
+.DS_Store
+.idea/
+.vscode/
