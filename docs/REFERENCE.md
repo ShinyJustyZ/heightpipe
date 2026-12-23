@@ -131,6 +131,15 @@ Keys required: `minX`, `maxX`, `minZ`, `maxZ` (WGS84, `minZ < maxZ`,
   written by us); `../test_run/processor.log` — shows expected behavior.
 - `../Heightdata docs official/scripts/` — reference QGIS scripts.
 - `../proprietary/qet1_processor/qet1_codec.py` — reference QET1 codec.
+- `../sample_provider_dataset_tiff/` — real provider DTM GeoTIFFs for the
+  real-data smoke test: `dtm1/data/dtm1_33_122_108.tif` and
+  `dtm1_33_122_109.tif` (15010×15010 each, Float32, 1 m pixels, EPSG:25833,
+  NoData `-32767`, extent 230425..245435 E / 6546000..6576000 N, elevation
+  -0.68..121.16 m, ~0.84 GB). Expected output: bounds WGS84 `minX 10.2727822,
+  minZ 58.9683846, maxX 10.5699216, maxZ 59.2462658`, suggested zoom 16,
+  5500 planned tiles, 4703 non-empty PNGs + 797 empty skipped, verify OK.
+  See `AGENTS.md` → "Real-data smoke test"; keep outputs in git-ignored
+  `out/` and never modify the source folder.
 
 ## 3. Reference script map
 

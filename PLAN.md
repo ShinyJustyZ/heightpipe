@@ -263,9 +263,36 @@ logic separated from widgets and tested.
   cache, batching, per-tile reads).
 - [ ] Packaging notes (conda env / PyInstaller) + release checklist.
 - [ ] Final QA on one real country dataset in both formats.
+- [ ] Rerun the real-data smoke test (`../sample_provider_dataset_tiff`) and
+  record results in `docs/STATUS.md`.
 
 **Acceptance:** fresh environment installs/runs from README; real dataset
 tiles + bounds accepted by the downstream processor; resume after kill works.
+
+---
+
+## Real-data smoke test (carry through Stages 0–8)
+
+Run after any change to `prepare`, tiling, bounds writing or verification, in
+addition to `pytest` + ruff. Input (read-only): `../sample_provider_dataset_tiff`
+(two EPSG:25833 1 m Float32 GeoTIFFs, 15010×15010 each, NoData `-32767`).
+Output goes to git-ignored `out/`.
+
+```powershell
+.venv\Scripts\python.exe -m pytest -q
+.venv\Scripts\python.exe -m ruff check src tests
+.venv\Scripts\python.exe -m heightpipe.cli run --source "..\sample_provider_dataset_tiff" --out out --name SampleProvider --format png --workers 8 --resume
+.venv\Scripts\python.exe -m heightpipe.cli verify --dataset out\SampleProvider --format png --zoom 16
+```
+
+Expected/verified (Dec 2026): zoom 16, 5500 planned tiles, 4703 PNG written,
+797 all-NoData tiles skipped, 0 failed, verify **OK** (missing=0, corrupt=0,
+unexpected=0, bounds_ok=True, nodata≈3.2%), output ≈129 MB, bounds
+`minX: 10.2727822, minZ: 58.9683846, maxX: 10.5699216, maxZ: 59.2462658`.
+QET1 real-data smoke: rerun with `--format qet1 --scale 4` and a different
+`--name` (e.g. `SampleProviderQ`) so formats are never mixed; expect the same
+tile accounting, verify OK, and QET1 error ≤ 0.25 m. Details/checklist:
+`AGENTS.md` → "Real-data smoke test"; live results: `docs/STATUS.md`.
 
 ---
 

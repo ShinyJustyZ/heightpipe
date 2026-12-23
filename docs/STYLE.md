@@ -116,6 +116,13 @@ cli.py / gui              (entry points; GUI imports only pipeline/core/config)
   short assertion message when it aids debugging.
 - Definition of done: `python -m pytest -q` green and
   `ruff check src tests` clean (once ruff is installed).
+- **Real-data smoke test (manual, never a committed unit test):** after any
+  change to `prepare`, tiling, bounds or verification, run the CLI on
+  `../sample_provider_dataset_tiff` (see `AGENTS.md` → "Real-data smoke
+  test") in addition to pytest/ruff. Keep outputs in git-ignored `out/`, use
+  a separate `--name` for QET1 vs PNG, and record changed results in
+  `docs/STATUS.md`. Synthetic `tmp_path` fixtures remain the only test data
+  committed to the repo.
 
 ### Git conventions
 

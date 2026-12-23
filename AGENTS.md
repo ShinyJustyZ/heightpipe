@@ -176,6 +176,11 @@ One module = one responsibility; no `utils.py` dumping grounds.
   After that agents run everything through `uv run ...` (e.g.
   `uv run python -m pytest -q`, `uv run python -m heightpipe.cli --help`,
   `uv run ruff check src tests`). `.venv/` is git-ignored.
+- **Real provider dataset (local, read-only):**
+  `../sample_provider_dataset_tiff/` (`dtm1/data/` holds two 15010×15010
+  Float32 GeoTIFFs, 1 m pixels, EPSG:25833, NoData `-32767`; ~0.84 GB
+  total). Use it for the real-data smoke test below; never modify it or
+  commit its outputs.
 
 ## Format quick reference (details in `docs/REFERENCE.md`)
 
@@ -205,6 +210,32 @@ One module = one responsibility; no `utils.py` dumping grounds.
   `PipoloDone/`, each with a bounds `.txt` and `16/<x>/<y>.png` tiles.
 - `../test_run/` — example processed output (`.qet1`, `heights.json`,
   `processor.log`); use only to understand the contract.
+- `../sample_provider_dataset_tiff/` — real provider DTM GeoTIFFs (two tiles,
+  EPSG:25833, 1 m, ~0.84 GB); the real-data smoke-test input. Read-only.
+
+## Real-data smoke test (required after prepare/tile/bounds/verify changes)
+
+Run the unit/integration suite, then the real dataset PNG smoke and an
+independent verify (PowerShell, repo root):
+
+```powershell
+.venv\Scripts\python.exe -m pytest -q
+.venv\Scripts\python.exe -m ruff check src tests
+.venv\Scripts\python.exe -m heightpipe.cli run --source "..\sample_provider_dataset_tiff" --out out --name SampleProvider --format png --workers 8 --resume
+.venv\Scripts\python.exe -m heightpipe.cli verify --dataset out\SampleProvider --format png --zoom 16
+```
+
+Expected PNG result (verified Dec 2026): plan zoom **16**, **5500** planned
+tiles, **4703** PNG written, **797** all-NoData tiles skipped, **0** failed,
+verify **OK** (missing=0, corrupt=0, unexpected=0, bounds_ok=True,
+nodata≈3.2%, output ≈129 MB). Bounds:
+`minX: 10.2727822, minZ: 58.9683846, maxX: 10.5699216, maxZ: 59.2462658`.
+`out/` and `out/.heightpipe/` are git-ignored; never commit them.
+
+Optional QET1 smoke (use a different `--name`, never mix formats in one
+folder): change `--format qet1` (and optionally `--scale 4`); expect the same
+5500/4703/797 accounting, verify OK, and QET1 quantization error ≤ 0.25 m.
+Record real-data results in `docs/STATUS.md` when they change.
 
 ## Asking the user & checkpoints (important)
 

@@ -19,10 +19,10 @@ custom terrain datasets.
 
 ## Status
 
-Early development. Stages 0–1 are implemented: headless `inspect` and
-`prepare` work on GeoTIFF/IMG sources (working copies, CRS/flip/NoData fixes,
-3857 VRT, bounds/zoom/stats). Tiling (`tile`/`run`) and the GUI arrive in
-Stages 2–5.
+Stages 0–3 are implemented: headless `inspect`, `prepare`, `tile`, `run` and
+`verify` work on GeoTIFF/IMG sources (working copies, CRS/flip/NoData fixes,
+3857 VRT, bounds/zoom/stats, Terrarium PNG + QET1 tiles, `bounds.txt`, resume
+and verification). Stage 4 (LiDAR) is next; GUI work starts in Stage 5.
 
 | Doc | Purpose |
 |-----|---------|
@@ -48,3 +48,27 @@ Fallback if no GDAL wheel is available for your platform: conda-forge
 (`conda install -c conda-forge python=3.12 gdal`) or OSGeo4W Python.
 QGIS is not needed; CloudCompare/PDAL are optional and only for unclassified
 LiDAR ground filtering. See `AGENTS.md` for details and Windows notes.
+
+## Testing
+
+Automated tests (synthetic fixtures in `tmp_path`, no real data committed):
+
+```powershell
+.venv\Scripts\python.exe -m pytest -q
+.venv\Scripts\python.exe -m ruff check src tests
+```
+
+Real-data smoke test on the local provider DTM (`../sample_provider_dataset_tiff`,
+two EPSG:25833 1 m GeoTIFF tiles; keep output in git-ignored `out/`):
+
+```powershell
+.venv\Scripts\python.exe -m heightpipe.cli run --source "..\sample_provider_dataset_tiff" --out out --name SampleProvider --format png --workers 8 --resume
+.venv\Scripts\python.exe -m heightpipe.cli verify --dataset out\SampleProvider --format png --zoom 16
+```
+
+Verified result: zoom 16, 5500 planned tiles, 4703 PNG written, 797 empty
+tiles skipped, 0 failed; verify OK (nodata ≈3.2%), output ≈129 MB, bounds
+`minX: 10.2727822, minZ: 58.9683846, maxX: 10.5699216, maxZ: 59.2462658`.
+For a QET1 real-data check use a separate `--name` and `--format qet1`
+(expected: same tile accounting, verify OK, error ≤ 0.25 m at scale 4).
+See `AGENTS.md` → "Real-data smoke test" for the full checklist.

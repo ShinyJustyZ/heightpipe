@@ -6,11 +6,17 @@
 ## Current snapshot
 
 - **Phase:** Stages 0–3 complete; Stage 4 next (not started).
-- **Last commit:** `Stage 3: output layout, bounds file, verification`.
+- **Last commit:** `Stage 3: exclude skipped empty tiles from verify`.
 - **Code state:** Stage 0 core/config/util + Stage 1 `geo/` + Stage 2
   `formats/` + `tiling/` + Stage 3 `pipeline/` (bounds_out, verify_stage,
   orchestrator), full CLI `inspect`/`prepare`/`tile`/`run`/`verify` (handlers
-  in `cli_commands.py`). 198 tests green, ruff check + format clean.
+  in `cli_commands.py`). 199 tests green, ruff check + format clean.
+- **Real-data smoke test:** verified on `../sample_provider_dataset_tiff`
+  (PNG, zoom 16, 5500 planned / 4703 written / 797 empty / 0 failed, verify
+  OK, bounds `minX: 10.2727822, minZ: 58.9683846, maxX: 10.5699216,
+  maxZ: 59.2462658`, output `out/SampleProvider/`). Policy: rerun after any
+  prepare/tile/bounds/verify change (see `AGENTS.md` → "Real-data smoke
+  test").
 
 ## Local environment (verified)
 
@@ -199,7 +205,14 @@ Working CLI now:
 - Repo root is `C:\Users\stopi\Desktop\qet1\heightpipe` on this machine;
   reference material is one level up (`../Heightdata docs official/`,
   `../terra-qet1-implementation/`, `../proprietary/`, `../test_input/`,
-  `../test_run/`).
+  `../test_run/`, `../sample_provider_dataset_tiff/`).
+- Real-data smoke test command + expected numbers live in `AGENTS.md`
+  ("Real-data smoke test"), `README.md` ("Testing"), `PLAN.md` ("Real-data
+  smoke test") and `docs/REFERENCE.md`. Outputs go to git-ignored `out/`;
+  use `--name SampleProvider` for PNG and a different name (e.g.
+  `SampleProviderQ`) for QET1 so formats never mix. The first real PNG run
+  exposed the skipped-empty verify bug fixed in D19 — rerun this smoke test
+  after every prepare/tile/bounds/verify change.
 - GDAL 3.13 raises `RuntimeError` from `SpatialReference.ImportFromWkt` /
   `ImportFromEPSG` instead of returning an error code — `geo/crs.py` wraps
   both in try/except. `band.ComputeStatistics(False)` also raises
