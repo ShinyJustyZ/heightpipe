@@ -111,7 +111,7 @@ def test_progress_helpers_and_weighting():
     assert overall_percent(ProgressEvent(stage="run", done=2, total=4, message="")) == 94
     assert overall_percent(ProgressEvent(stage="run", done=3, total=4, message="")) == 97
     assert overall_percent(ProgressEvent(stage="run", done=4, total=4, message="")) == 100
-    assert format_progress(event) == "Tiling 50% — tile 59342/27918"
+    assert format_progress(event) == "Tiling 50% — tile x=59342, y=27918"
     assert (
         format_progress(ProgressEvent(stage="run", done=1, total=4, message="tile"))
         == "Run 25% — tile"

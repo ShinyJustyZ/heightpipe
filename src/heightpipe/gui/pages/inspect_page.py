@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
     QFormLayout,
     QGroupBox,
     QHBoxLayout,
+    QHeaderView,
     QLabel,
     QLineEdit,
     QMessageBox,
@@ -29,6 +30,7 @@ from heightpipe.gui.formatting import (
 )
 from heightpipe.gui.pages.base import WizardPage
 from heightpipe.gui.state import WizardState
+from heightpipe.gui.widgets.wrapping import scroll_into_view
 from heightpipe.gui.workers import (
     TaskController,
     WorkerOutcome,
@@ -58,8 +60,8 @@ class InspectPage(WizardPage):
         self._fix_error: str | None = None
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(28, 24, 28, 24)
-        layout.setSpacing(10)
+        layout.setContentsMargins(24, 16, 24, 16)
+        layout.setSpacing(8)
         title = QLabel("2 · Inspect & fixes")
         title.setObjectName("pageTitle")
         layout.addWidget(title)
@@ -91,8 +93,13 @@ class InspectPage(WizardPage):
         self.files_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.files_table.setSelectionMode(QTableWidget.SelectionMode.NoSelection)
         self.files_table.verticalHeader().setVisible(False)
-        self.files_table.horizontalHeader().setStretchLastSection(True)
-        self.files_table.setMaximumHeight(130)
+        header = self.files_table.horizontalHeader()
+        header.setStretchLastSection(False)
+        header.setSectionResizeMode(0, QHeaderView.ResizeMode.Interactive)
+        header.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        header.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
+        self.files_table.setColumnWidth(0, 180)
+        self.files_table.setFixedHeight(86)
         files_layout.addWidget(self.files_table)
         layout.addWidget(files_group)
 
@@ -120,7 +127,11 @@ class InspectPage(WizardPage):
         nodata_row.addWidget(button_clear)
         fixes_form.addRow("NoData override:", nodata_row)
 
-        self.feet_check = QCheckBox("Heights are in feet → convert to metres (× 0.3048)")
+        self.feet_check = QCheckBox("Heights are in feet → metres (× 0.3048)")
+        self.feet_check.setToolTip(
+            "Convert elevations from feet to metres (multiply by 0.3048) for the elevation "
+            "range and summary stats."
+        )
         fixes_form.addRow("", self.feet_check)
         self.flip_hint = QLabel()
         self.flip_hint.setObjectName("hintLabel")
@@ -200,6 +211,7 @@ class InspectPage(WizardPage):
     def _populate_empty(self) -> None:
         self.summary_label.setText("Inspecting…" if self.controller.is_running else "—")
         self.files_table.setRowCount(0)
+        self.files_table.setFixedHeight(86)
         self.result_group.setVisible(False)
         self.lidar_group.setVisible(False)
         self.crs_hint.setText("")
@@ -214,7 +226,10 @@ class InspectPage(WizardPage):
                 item = QTableWidgetItem(text)
                 item.setToolTip(text)
                 self.files_table.setItem(row_index, col, item)
-        self.files_table.resizeColumnsToContents()
+        header_height = max(30, self.files_table.horizontalHeader().sizeHint().height())
+        row_height = max(28, self.files_table.verticalHeader().defaultSectionSize())
+        table_height = header_height + max(1, len(rows)) * row_height + 10
+        self.files_table.setFixedHeight(max(86, min(230, table_height)))
         has_raster = inspection.raster is not None
         needs_epsg = inspection.has_missing_crs or not inspection.crs_consistent
         self.epsg_edit.setEnabled(needs_epsg)
@@ -316,6 +331,7 @@ class InspectPage(WizardPage):
             QMessageBox.warning(self, "Cannot prepare DEM", error)
             return
         self.progress_bar.setValue(0)
+        self.progress_bar.setFormat("%p%")
         self.progress_bar.setVisible(True)
         self._set_status("Preparing DEM…")
         self._set_busy(True)
@@ -377,6 +393,7 @@ class InspectPage(WizardPage):
         self.state.zoom = prepared.zoom
         self._show_prepared()
         self._set_status("DEM prepared. Click Next to choose zoom and format.")
+        QTimer.singleShot(0, lambda: scroll_into_view(self.result_group))
         self.changed.emit()
 
     def _set_status(self, text: str) -> None:
@@ -384,6 +401,8 @@ class InspectPage(WizardPage):
 
     def _set_busy(self, busy: bool) -> None:
         self.prepare_button.setEnabled(not busy)
+        if not busy:
+            self.progress_bar.setVisible(False)
         self.busy_changed.emit(busy)
 
     # ------------------------------------------------------------------ validation

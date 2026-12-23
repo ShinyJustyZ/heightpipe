@@ -39,8 +39,8 @@ class ZoomPage(WizardPage):
         self._qet1_available = settings_io.qet1_available()
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(28, 24, 28, 24)
-        layout.setSpacing(10)
+        layout.setContentsMargins(24, 16, 24, 16)
+        layout.setSpacing(8)
         title = QLabel("3 · Zoom & format")
         title.setObjectName("pageTitle")
         layout.addWidget(title)
@@ -79,6 +79,9 @@ class ZoomPage(WizardPage):
         self.tiles_label = QLabel("—")
         self.resolution_label = QLabel("—")
         self.size_label = QLabel("—")
+        self.tiles_label.setWordWrap(True)
+        self.resolution_label.setWordWrap(True)
+        self.size_label.setWordWrap(True)
         self.size_hint = QLabel(
             "Rough estimate before tiling: PNG ≈ 28 KB per tile, QET1 ≈ 9 KB per tile."
         )
@@ -92,10 +95,8 @@ class ZoomPage(WizardPage):
 
         format_group = QGroupBox("Output format")
         format_layout = QVBoxLayout(format_group)
-        self.png_radio = QRadioButton("Terrarium PNG — default, 256×256 RGBA Web Mercator tiles")
-        self.qet1_radio = QRadioButton(
-            "QET1 — opt-in compact binary tiles (quantized int16 deltas)"
-        )
+        self.png_radio = QRadioButton("Terrarium PNG — default RGBA tiles (256×256, XYZ)")
+        self.qet1_radio = QRadioButton("QET1 — opt-in compact binary tiles (int16 deltas)")
         self.format_group = QButtonGroup(self)
         self.format_group.addButton(self.png_radio)
         self.format_group.addButton(self.qet1_radio)

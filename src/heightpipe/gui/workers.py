@@ -205,12 +205,23 @@ def overall_percent(event: ProgressEvent) -> int:
     return progress_percent(event)
 
 
+def _pretty_message(event: ProgressEvent) -> str:
+    """Make tile progress read as coordinates, not a fraction: 'tile x=1, y=2'."""
+    message = event.message
+    if event.stage == "tile" and message.startswith("tile ") and "/" in message:
+        coords = message[5:].strip().split("/", 1)
+        if len(coords) == 2 and all(part.strip().isdigit() for part in coords):
+            return f"tile x={int(coords[0])}, y={int(coords[1])}"
+    return message
+
+
 def format_progress(event: ProgressEvent) -> str:
     """One-line description of a progress event for the GUI status label."""
     label = stage_label(event.stage)
     percent = f" {progress_percent(event)}%" if event.total > 0 else ""
-    message = f" — {event.message}" if event.message else ""
-    return f"{label}{percent}{message}"
+    message = _pretty_message(event)
+    suffix = f" — {message}" if message else ""
+    return f"{label}{percent}{suffix}"
 
 
 def eta_text(done: int, total: int, elapsed_s: float) -> str:

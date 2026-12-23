@@ -94,7 +94,7 @@ def test_summary_flags_missing_crs(tmp_path):
         max_z=1.0,
     )
     inspection = InputInspection(source_dir=tmp_path, raster=None, lidar=discovery)
-    assert "missing / inconsistent" in summarize_inspection(inspection)
+    assert "CRS: missing" in summarize_inspection(inspection)
     assert inspection_file_rows(inspection)[0][2] == "no CRS / unknown EPSG"
 
 
@@ -154,7 +154,7 @@ def test_summarize_run_result_with_failures_and_verify():
         messages=("note",),
     )
     text = summarize_run_result(result, "qet1")
-    assert "Format: qet1" in text and "Zoom: 15" in text
+    assert "Format: QET1" in text and "Zoom: 15" in text
     assert "written 3, empty skipped 1" in text and "failed 1" in text
     assert "failed 1/2: overflow 9000..9500" in text
     assert "Verify: OK" in text and "QET1 max error: 0.1000 m" in text

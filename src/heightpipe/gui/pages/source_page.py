@@ -19,6 +19,8 @@ from heightpipe.core.paths import validate_dataset_name
 from heightpipe.gui.pages.base import WizardPage
 from heightpipe.gui.state import WizardState
 
+BROWSE_BUTTON_WIDTH = 96
+
 
 class SourcePage(WizardPage):
     """Pick the folder that holds the heights, the dataset name and the output root."""
@@ -27,8 +29,8 @@ class SourcePage(WizardPage):
         super().__init__(state, parent)
         self._auto_name = ""
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(28, 24, 28, 24)
-        layout.setSpacing(12)
+        layout.setContentsMargins(24, 16, 24, 16)
+        layout.setSpacing(8)
 
         title = QLabel("1 · Source data")
         title.setObjectName("pageTitle")
@@ -48,6 +50,7 @@ class SourcePage(WizardPage):
         self.source_edit = QLineEdit()
         self.source_edit.setPlaceholderText("Folder with .tif/.tiff/.img and/or .las/.laz files")
         source_browse = QPushButton("Browse…")
+        source_browse.setFixedWidth(BROWSE_BUTTON_WIDTH)
         source_browse.clicked.connect(self._browse_source)
         source_row = QHBoxLayout()
         source_row.addWidget(self.source_edit, 1)
@@ -56,11 +59,15 @@ class SourcePage(WizardPage):
 
         self.name_edit = QLineEdit()
         self.name_edit.setPlaceholderText("Output dataset name, e.g. Kuopio")
-        form.addRow("Dataset name:", self.name_edit)
+        name_row = QHBoxLayout()
+        name_row.addWidget(self.name_edit, 1)
+        name_row.addSpacing(BROWSE_BUTTON_WIDTH)
+        form.addRow("Dataset name:", name_row)
 
         self.output_edit = QLineEdit()
         self.output_edit.setPlaceholderText("Output root folder (tiles + bounds.txt)")
         output_browse = QPushButton("Browse…")
+        output_browse.setFixedWidth(BROWSE_BUTTON_WIDTH)
         output_browse.clicked.connect(self._browse_output)
         output_row = QHBoxLayout()
         output_row.addWidget(self.output_edit, 1)
@@ -80,21 +87,37 @@ class SourcePage(WizardPage):
         layout.addStretch(1)
 
         self.source_edit.textChanged.connect(self._on_changed)
+        self.source_edit.editingFinished.connect(self._normalize_source_text)
         self.name_edit.textChanged.connect(self._on_changed)
         self.output_edit.textChanged.connect(self._on_changed)
+        self.output_edit.editingFinished.connect(self._normalize_output_text)
         self.refresh()
+
+    def _normalize_source_text(self) -> None:
+        text = self.source_edit.text().strip()
+        if text:
+            normalized = str(Path(text))
+            if normalized != self.source_edit.text():
+                self.source_edit.setText(normalized)
+
+    def _normalize_output_text(self) -> None:
+        text = self.output_edit.text().strip()
+        if text:
+            normalized = str(Path(text))
+            if normalized != self.output_edit.text():
+                self.output_edit.setText(normalized)
 
     def refresh(self) -> None:
         if self.state.source_dir is not None:
             self.source_edit.blockSignals(True)
-            self.source_edit.setText(str(self.state.source_dir))
+            self.source_edit.setText(str(Path(self.state.source_dir)))
             self.source_edit.blockSignals(False)
         if self.state.name:
             self.name_edit.blockSignals(True)
             self.name_edit.setText(self.state.name)
             self.name_edit.blockSignals(False)
         self.output_edit.blockSignals(True)
-        self.output_edit.setText(str(self.state.output_root))
+        self.output_edit.setText(str(Path(self.state.output_root)))
         self.output_edit.blockSignals(False)
         self._update_hint()
 
@@ -103,8 +126,9 @@ class SourcePage(WizardPage):
         chosen = QFileDialog.getExistingDirectory(self, "Choose source folder", start)
         if not chosen:
             return
-        self.source_edit.setText(chosen)
-        folder_name = Path(chosen).name
+        chosen_path = str(Path(chosen))
+        self.source_edit.setText(chosen_path)
+        folder_name = Path(chosen_path).name
         current_name = self.name_edit.text().strip()
         if not current_name or current_name == self._auto_name:
             self.name_edit.setText(folder_name)
@@ -114,7 +138,7 @@ class SourcePage(WizardPage):
         start = self.output_edit.text().strip() or str(Path.cwd())
         chosen = QFileDialog.getExistingDirectory(self, "Choose output folder", start)
         if chosen:
-            self.output_edit.setText(chosen)
+            self.output_edit.setText(str(Path(chosen)))
 
     def _on_changed(self, *_args: object) -> None:
         self._update_hint()

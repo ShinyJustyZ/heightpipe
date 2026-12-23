@@ -19,6 +19,7 @@ from heightpipe.config import defaults
 from heightpipe.config import settings as settings_io
 from heightpipe.config.settings import Settings
 from heightpipe.core.errors import ConfigError, HeightPipeError
+from heightpipe.gui.widgets.wrapping import apply_wrapping_label_policy
 
 
 class SettingsDialog(QDialog):
@@ -65,6 +66,7 @@ class SettingsDialog(QDialog):
 
         self.scale_hint = QLabel()
         self.scale_hint.setObjectName("hintLabel")
+        self.scale_hint.setWordWrap(True)
         form.addRow("", self.scale_hint)
 
         self.zstd_spin = QSpinBox()
@@ -107,6 +109,7 @@ class SettingsDialog(QDialog):
         self.format_combo.currentIndexChanged.connect(self._sync_enabled)
         self.scale_spin.valueChanged.connect(self._update_scale_hint)
         self._sync_enabled()
+        apply_wrapping_label_policy(self)
 
     @property
     def result_settings(self) -> Settings | None:

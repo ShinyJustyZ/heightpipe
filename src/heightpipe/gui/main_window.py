@@ -4,15 +4,17 @@ from __future__ import annotations
 
 import logging
 
-from PySide6.QtCore import Signal
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QAction, QCloseEvent, QKeySequence
 from PySide6.QtWidgets import (
     QDialog,
+    QFrame,
     QHBoxLayout,
     QLabel,
     QMainWindow,
     QMessageBox,
     QPushButton,
+    QScrollArea,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
@@ -28,6 +30,7 @@ from heightpipe.gui.pages.source_page import SourcePage
 from heightpipe.gui.pages.zoom_page import ZoomPage
 from heightpipe.gui.settings_dialog import SettingsDialog
 from heightpipe.gui.state import WizardState
+from heightpipe.gui.widgets.wrapping import apply_wrapping_label_policy
 
 logger = logging.getLogger(__name__)
 STEP_TITLES = ("Source", "Inspect & fixes", "Zoom & format", "Run")
@@ -41,8 +44,8 @@ class MainWindow(QMainWindow):
     def __init__(self, settings: Settings | None = None, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setWindowTitle("HeightPipe — raw heights to Terrarium PNG / QET1 tiles + bounds.txt")
-        self.resize(980, 780)
-        self.setMinimumSize(840, 660)
+        self.resize(1000, 900)
+        self.setMinimumSize(840, 620)
         self.state = WizardState(
             settings=settings if settings is not None else self._load_settings()
         )
@@ -54,6 +57,8 @@ class MainWindow(QMainWindow):
         self.zoom_page = ZoomPage(self.state)
         self.run_page = RunPage(self.state)
         self.pages = [self.source_page, self.inspect_page, self.zoom_page, self.run_page]
+        for page in self.pages:
+            apply_wrapping_label_policy(page)
 
         central = QWidget()
         root = QVBoxLayout(central)
@@ -75,8 +80,16 @@ class MainWindow(QMainWindow):
         root.addWidget(header)
 
         self.stack = QStackedWidget()
+        self.scroll_areas: list[QScrollArea] = []
         for page in self.pages:
-            self.stack.addWidget(page)
+            page.setObjectName("pageRoot")
+            scroll = QScrollArea()
+            scroll.setWidgetResizable(True)
+            scroll.setFrameShape(QFrame.Shape.NoFrame)
+            scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+            scroll.setWidget(page)
+            self.scroll_areas.append(scroll)
+            self.stack.addWidget(scroll)
         root.addWidget(self.stack, 1)
 
         nav = QWidget()
@@ -102,6 +115,7 @@ class MainWindow(QMainWindow):
             page.busy_changed.connect(self._on_busy_changed)
         self.log_line.connect(self.run_page.append_log)
         self._build_menu()
+        self.statusBar().setSizeGripEnabled(False)
         self.statusBar().showMessage(self._settings_summary())
         self._go_to(0)
 
@@ -148,10 +162,14 @@ class MainWindow(QMainWindow):
         help_menu.addAction(about_action)
 
     # ------------------------------------------------------------------ navigation
+    def _current_page(self) -> QWidget:
+        return self.pages[self.stack.currentIndex()]
+
     def _go_to(self, index: int) -> None:
         index = max(0, min(len(self.pages) - 1, index))
         self.stack.setCurrentIndex(index)
         self.pages[index].on_enter()
+        self.scroll_areas[index].verticalScrollBar().setValue(0)
         self._update_nav()
 
     def _update_nav(self) -> None:
@@ -209,7 +227,7 @@ class MainWindow(QMainWindow):
         if dialog.exec() == QDialog.DialogCode.Accepted and dialog.result_settings is not None:
             self.state.settings = dialog.result_settings
             self.statusBar().showMessage(self._settings_summary())
-            current = self.stack.currentWidget()
+            current = self._current_page()
             if current in (self.zoom_page, self.run_page):
                 current.refresh()
 

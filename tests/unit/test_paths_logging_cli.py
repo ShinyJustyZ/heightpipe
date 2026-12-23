@@ -44,6 +44,9 @@ def test_configure_logging_with_sink_and_reconfigure():
     logger = configure_logging(level="DEBUG", stream=False, sink=messages.append)
     logging.getLogger("heightpipe.test").info("hello %s", "sink")
     assert any("hello sink" in line for line in messages)
+    assert any(
+        line.startswith(tuple("0123456789")) and " INFO: hello sink" in line for line in messages
+    )
     assert logger.level == logging.DEBUG
     assert logger.propagate is False
     owned_before = [h for h in logger.handlers if getattr(h, "_heightpipe_owned", False)]

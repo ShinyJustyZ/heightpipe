@@ -13,19 +13,33 @@ KIND_LABELS = {
 }
 
 
+def _crs_summary(inspection: InputInspection) -> str:
+    if inspection.crs_consistent and inspection.common_epsg is not None:
+        return f"CRS: EPSG:{inspection.common_epsg} (consistent across all files)"
+    if inspection.common_epsg is None and inspection.has_missing_crs:
+        return "CRS: missing — enter the EPSG code below and it will be applied to working copies"
+    if inspection.has_missing_crs:
+        return "CRS: some files lack a CRS — enter the EPSG code below to assign it"
+    return "CRS: files use different CRS — enter one EPSG code below to unify working copies"
+
+
+def _fmt_coord(value: float) -> str:
+    if abs(value) >= 1e5:
+        return f"{value:.0f}"
+    return f"{value:.6g}"
+
+
 def summarize_inspection(inspection: InputInspection) -> str:
     """Multi-line summary of an InputInspection for the inspect page."""
     raster_n = len(inspection.raster.files) if inspection.raster is not None else 0
     lidar_n = len(inspection.lidar.files) if inspection.lidar is not None else 0
-    crs = f"EPSG:{inspection.common_epsg}" if inspection.common_epsg else "missing / inconsistent"
     extent = inspection.extent
     lines = [
         f"Input type: {KIND_LABELS.get(inspection.kind, inspection.kind)}",
         f"Files: {raster_n} raster(s), {lidar_n} LiDAR file(s)",
-        f"CRS: {crs}  (consistent={inspection.crs_consistent}, "
-        f"missing={inspection.has_missing_crs})",
-        f"Extent: x {extent[0]:g} .. {extent[2]:g}, y {extent[1]:g} .. {extent[3]:g} "
-        "(source CRS units)",
+        _crs_summary(inspection),
+        f"Extent: x {_fmt_coord(extent[0])} .. {_fmt_coord(extent[2])}, "
+        f"y {_fmt_coord(extent[1])} .. {_fmt_coord(extent[3])} (source CRS units)",
     ]
     if inspection.raster is not None:
         raster = inspection.raster
@@ -113,7 +127,7 @@ def summarize_prepared(result: PrepareResult) -> str:
 def summarize_run_result(result: object, format_name: str = "") -> str:
     """Multi-line summary of a pipeline RunResult for the run page."""
     lines = [f"Output: {result.dataset_dir}"]
-    format_text = f"Format: {format_name}  ·  " if format_name else ""
+    format_text = f"Format: {format_name.upper()}  ·  " if format_name else ""
     lines.append(
         f"{format_text}Zoom: {result.plan.zoom}  ·  Planned tiles: {result.plan.tile_count}"
     )

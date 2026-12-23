@@ -5,10 +5,11 @@
 
 ## Current snapshot
 
-- **Phase:** Stages 0–4 complete; Stage 5 GUI foundation **built and awaiting
-  user review/sign-off** (PLAN Stage 5 boxes are intentionally still unchecked
-  until the user reviews the pages/dialogs per `AGENTS.md`).
-- **Last commit:** `Stage 5: GUI foundation (awaiting user review)`.
+- **Phase:** Stages 0–4 complete; Stage 5 GUI foundation **built; review
+  round 1 feedback addressed and awaiting user re-review/sign-off** (PLAN
+  Stage 5 boxes are intentionally still unchecked until the user signs off
+  per `AGENTS.md`).
+- **Last commit:** `Stage 5: address GUI review round 1 feedback`.
 - **Code state:** Stage 0 core/config/util + Stage 1 `geo/` + Stage 2
   `formats/` + `tiling/` + Stage 3 `pipeline/` (bounds_out, verify_stage,
   orchestrator) + Stage 4 `lidar/` (discover, classification, options,
@@ -48,15 +49,71 @@
 
 ## Next task (start here)
 
-Stage 5 — **user review** of the GUI, then tick `PLAN.md` Stage 5 boxes:
+Stage 5 — **user re-review** of the GUI after round 1 fixes, then tick
+`PLAN.md` Stage 5 boxes:
 
-1. Launch `.venv\Scripts\python.exe -m heightpipe` and walk through
+1. Launch `.venv\Scripts\python.exe -m heightpipe` and re-walk
    `docs/gui-smoke.md` (pages, settings dialog, error dialogs, cancel/resume,
    PNG + QET1, classified LAS, missing CRS).
-2. Collect user feedback (layout, wording, behavior, defaults, look & feel),
-   apply it, re-run tests + offscreen smoke, record feedback in this file.
-3. After explicit user sign-off, mark Stage 5 checks `[x]` and move to Stage 6
-   (preview & maps).
+2. Confirm the review round 1 issues below are gone (header/footer styling,
+   menu hover, title duplication, page clipping, progress bar 100% bug,
+   raw CRS booleans, log/result completeness, estimate mismatch, tile-status
+   wording, settings dialog).
+3. Collect any remaining feedback, apply it, re-run tests + offscreen smoke,
+   record feedback in this file. After explicit user sign-off, mark Stage 5
+   checks `[x]` and move to Stage 6 (preview & maps).
+
+### Stage 5 review feedback log
+
+**Round 1 (user + screenshot review)** — all items addressed in commit
+`Stage 5: address GUI review round 1 feedback`:
+
+- Header: `HeightPipe` title and subtitle were white-on-white boxes because a
+  global `QWidget { background: … }` QSS rule painted QLabel backgrounds.
+  Removed generic QWidget backgrounds, set page/dialog/window backgrounds
+  explicitly, header labels transparent; subtitle no longer clipped.
+- Footer: step label white box removed (transparent QLabel background); size
+  grip disabled + status bar styled so the bottom-right white artifact is
+  gone; status bar readout (`Default format: PNG · Workers: auto · Resampling:
+  near`) is now visible.
+- Menus: added `QMenu` / `QMenu::item` styling so dropdown entries highlight
+  on hover with white text on blue; dropdowns no longer blend into the header.
+- Window titles: removed `setApplicationDisplayName` so Qt no longer appends
+  ` - HeightPipe` (main + Settings dialog titles clean).
+- Step 1: Browse results normalized with `Path` (consistent backslashes);
+  `editingFinished` normalizes typed paths too; Browse buttons fixed width and
+  dataset-name row padded so all three inputs align on the right.
+- Step 2/3/4 clipping: every page is wrapped in a `QScrollArea` (widgetResizable,
+  transparent viewport, AsNeeded scrollbars); layout margins/spacing compacted;
+  default window size now 1000×900 (min 840×620). Group boxes, inputs,
+  buttons and labels no longer get squeezed. Wrapping labels use an Ignored
+  horizontal size policy so long paths cannot widen pages past the viewport.
+- Step 2: files table gets dynamic height (fits 1–2 rows, scrolls beyond),
+  fixed columns (name 180 px, details stretch, issues resize-to-contents),
+  styled header/corner; `Prepare` progress bar is hidden except during
+  preparation (no pre-run 100% bar); prepared DEM auto-scrolls into view;
+  summary uses prose CRS text (`EPSG:25833 (consistent across all files)` /
+  `missing — enter the EPSG code…`) and clean extent coordinates; LiDAR group
+  unchanged; checkbox/radio labels shortened to reduce minimum widths.
+- Step 3/4 estimate mismatch: both pages now use `format_bytes` (27.34 KB in
+  the test fixture), so the sizes match.
+- Step 4: tile status renders as `tile x=34647, y=19360` instead of a
+  fraction-looking `tile 34647/19360`; Result panel is fully visible (all
+  lines: written/empty/existing/failed, bytes, elapsed, bounds path, verify,
+  NoData %, QET1 max error) and auto-scrolls into view; Result format label
+  is upper-case (`PNG`/`QET1`); Failures and Log boxes have fixed sensible
+  heights so the Log shows several full lines with no clipped text; log lines
+  carry timestamps (`%(asctime)s %(levelname)s: …` in `core.logging_setup`
+  SinkHandler; GUI lines timestamped too).
+- Settings dialog: hint labels wrap (`scale_hint`), disabled spin/combo text
+  contrast improved, spin/combo arrows styled with CSS triangles instead of
+  boxy defaults, title no longer duplicated.
+- Verified offscreen at 1000×900 with `QT_QPA_FONTDIR=C:\Windows\Fonts`
+  (readable screenshots) that all four pages, prepared/run-complete states and
+  both Settings-dialog states render without clipping; primary buttons blue,
+  secondary white, status bar visible. Re-ran unit/integration tests, ruff,
+  and the three GUI smoke scripts (raster PNG+QET1, LiDAR + missing CRS,
+  settings dialog). Interactive on-screen review by the user is still needed.
 
 Stage 5 implementation summary:
 - `gui/app.py`: `create_app()` (Fusion style, `STYLESHEET`) + `main()` (lazy
@@ -180,18 +237,19 @@ Working CLI now:
   discover/classification/rasterize/cloudcompare/pdal/tuning and an
   end-to-end LAS -> DEM -> PNG/QET1 tiles + bounds + verify flow.
 
-- [ ] Stage 5 GUI foundation **built, awaiting user sign-off** (do not tick
-  until reviewed): `gui/app.py`, `main_window.py`, `workers.py`,
-  `settings_dialog.py`, `state.py`, `formatting.py`, `pages/*`, `__main__.py`
-  GUI entry; `pipeline/planning.py`; pure unit tests
-  (`test_gui_workers.py`, `test_gui_formatting.py`, `test_pipeline_planning.py`);
-  manual checklist `docs/gui-smoke.md`. Offscreen smoke runs (temporary
-  scripts, not committed) passed for: raster source PNG run + verify OK; QET1
-  selected via Settings dialog + run + verify OK (separate dataset name);
-  classified LAS with class selection 5 → DEM/tiles/verify OK; missing-CRS
-  LAS blocked with readable message until EPSG entered; cancel of a fake
-  long-running task via `TaskController.cancel()`. Interactive look & feel
-  and real-display review are still open (needs the user).
+- [ ] Stage 5 GUI foundation **built; review round 1 fixes applied, awaiting
+  user sign-off** (do not tick until re-reviewed): `gui/app.py`,
+  `main_window.py`, `workers.py`, `settings_dialog.py`, `state.py`,
+  `formatting.py`, `widgets/wrapping.py`, `pages/*`, `__main__.py` GUI entry;
+  `pipeline/planning.py`; pure unit tests (`test_gui_workers.py`,
+  `test_gui_formatting.py`, `test_pipeline_planning.py`); manual checklist
+  `docs/gui-smoke.md`. Round 1 fixes (see review feedback log above) resolved
+  header/footer contrast, menu hover, duplicate titles, page clipping (scroll
+  areas + wrapping-label policy), files-table sizing, stray progress bar,
+  CRS prose, size-estimate mismatch, tile-coordinate wording, full Result/Log
+  content with timestamps, and settings-dialog hints/arrows/contrast.
+  Offscreen screenshots at 1000×900 inspected; smoke scripts green.
+  Interactive on-screen re-review by the user is the remaining step.
 
 ## Decisions log
 
@@ -340,6 +398,17 @@ Working CLI now:
 - **D25 (Stage 5):** `python -m heightpipe` now launches the GUI; the
   headless CLI remains `python -m heightpipe.cli`. `python -m heightpipe.cli`
   tests unaffected. `pyproject.toml` `lidar` extra now also lists `lazrs`.
+
+- **D26 (Stage 5 review round 1):** Global QSS must not set background on
+  `QWidget` (it paints every QLabel/QCheckBox and causes white boxes on the
+  dark header/footer). Pages live in frameless `QScrollArea`s with transparent
+  viewport styled via the app stylesheet (never `viewport().setStyleSheet`,
+  which cascades to and breaks child button backgrounds). Word-wrapped labels
+  get `QSizePolicy.Ignored` horizontally so long paths do not force page width.
+  Default window is 1000×900 (min 840×620). The `prepare` progress bar is
+  only shown while preparing; log sink lines are timestamped in
+  `core/logging_setup.py`; tile progress messages are rendered as
+  `tile x=…, y=…` by `gui/workers.format_progress`.
 
 ## Known gotchas / hints
 

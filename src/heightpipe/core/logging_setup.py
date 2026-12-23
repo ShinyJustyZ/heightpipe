@@ -36,7 +36,9 @@ def _make_handlers(
         handlers.append(console)
     if sink is not None:
         sink_handler = SinkHandler(sink, level=level)
-        sink_handler.setFormatter(logging.Formatter("%(levelname)s: %(message)s"))
+        sink_handler.setFormatter(
+            logging.Formatter("%(asctime)s %(levelname)s: %(message)s", DATE_FORMAT)
+        )
         handlers.append(sink_handler)
     return handlers
 

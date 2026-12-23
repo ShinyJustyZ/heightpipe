@@ -21,6 +21,7 @@ from heightpipe.core.errors import HeightPipeError
 from heightpipe.gui.formatting import summarize_run_result
 from heightpipe.gui.pages.base import WizardPage
 from heightpipe.gui.state import WizardState
+from heightpipe.gui.widgets.wrapping import scroll_into_view
 from heightpipe.gui.workers import (
     TaskController,
     WorkerOutcome,
@@ -30,7 +31,7 @@ from heightpipe.gui.workers import (
     run_task,
 )
 from heightpipe.pipeline.planning import estimate_plan
-from heightpipe.util.humanize import format_duration
+from heightpipe.util.humanize import format_bytes, format_duration
 
 
 class RunPage(WizardPage):
@@ -51,8 +52,8 @@ class RunPage(WizardPage):
         self.timer.timeout.connect(self._update_clock)
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(28, 24, 28, 24)
-        layout.setSpacing(10)
+        layout.setContentsMargins(24, 16, 24, 16)
+        layout.setSpacing(8)
         title = QLabel("4 · Run")
         title.setObjectName("pageTitle")
         layout.addWidget(title)
@@ -119,7 +120,7 @@ class RunPage(WizardPage):
         failures_layout = QVBoxLayout(failures_group)
         self.failures_view = QPlainTextEdit()
         self.failures_view.setReadOnly(True)
-        self.failures_view.setMaximumHeight(80)
+        self.failures_view.setFixedHeight(54)
         self.failures_view.setPlaceholderText("Failed tiles (overflow / read errors) appear here.")
         failures_layout.addWidget(self.failures_view)
         layout.addWidget(failures_group)
@@ -128,7 +129,7 @@ class RunPage(WizardPage):
         log_layout = QVBoxLayout(log_group)
         self.log_view = QPlainTextEdit()
         self.log_view.setReadOnly(True)
-        self.log_view.setMaximumHeight(150)
+        self.log_view.setFixedHeight(155)
         self.log_view.setObjectName("logView")
         log_layout.addWidget(self.log_view)
         layout.addWidget(log_group)
@@ -146,7 +147,7 @@ class RunPage(WizardPage):
         try:
             estimate = estimate_plan(prepared.bounds, zoom, fmt)
             tiles = (
-                f"{estimate.tile_count} planned tiles • ~{estimate.estimated_bytes / 1e6:.1f} MB"
+                f"{estimate.tile_count} planned tiles • ~{format_bytes(estimate.estimated_bytes)}"
             )
         except (HeightPipeError, ValueError):
             tiles = "tile plan unavailable"
@@ -186,7 +187,7 @@ class RunPage(WizardPage):
             prepared if prepared is not None and self.state.zoom in (None, prepared.zoom) else None
         )
         if use_prepared is None:
-            self.append_log("Zoom changed since prepare — the DEM will be prepared again.")
+            self._log_gui("Zoom changed since prepare — the DEM will be prepared again.")
         self.progress_bar.setValue(0)
         self._percent = 0
         self.failures_view.clear()
@@ -196,7 +197,7 @@ class RunPage(WizardPage):
         self._last_tile_done = 0
         self._last_tile_total = 0
         self.status_label.setText("Starting…")
-        self.append_log(
+        self._log_gui(
             f"Starting run: {request.name} ({request.settings.output_format.upper()}, "
             f"zoom {request.zoom}, resume={resume})"
         )
@@ -247,16 +248,17 @@ class RunPage(WizardPage):
             self.status_label.setText(
                 "Run cancelled — valid tiles already written are kept. Use Resume to continue."
             )
-            self.append_log("Run cancelled by user.")
+            self._log_gui("Run cancelled by user.")
             self._show_failures_from_summary(outcome.payload.get("summary"))
             self.changed.emit()
             return
         if not outcome.ok:
             self.status_label.setText("Run failed.")
-            self.append_log(f"Run failed: {outcome.error}")
+            self._log_gui(f"Run failed: {outcome.error}")
             self.result_group.setVisible(True)
             self.result_label.setText(f"Run failed:\n{outcome.error}")
             self._show_failures_from_summary(outcome.payload.get("summary"))
+            QTimer.singleShot(0, lambda: scroll_into_view(self.result_group))
             QMessageBox.warning(self, "Run failed", outcome.error or "Unknown error")
             self.changed.emit()
             return
@@ -272,7 +274,8 @@ class RunPage(WizardPage):
         self.result_label.setText(text)
         self.result_group.setVisible(True)
         self._show_failures_from_summary(summary)
-        self.append_log("Run complete.")
+        QTimer.singleShot(0, lambda: scroll_into_view(self.result_group))
+        self._log_gui("Run complete.")
         self.changed.emit()
 
     def _show_failures_from_summary(self, summary: object) -> None:
@@ -289,8 +292,11 @@ class RunPage(WizardPage):
             self.failures_view.setPlainText("\n".join(lines))
 
     def append_log(self, line: str) -> None:
-        """Append a log line from the background logger sink."""
+        """Append a timestamped log line from the background logger sink."""
         self.log_view.appendPlainText(line)
+
+    def _log_gui(self, message: str) -> None:
+        self.log_view.appendPlainText(f"{time.strftime('%H:%M:%S')} INFO: {message}")
 
     def validate(self) -> str | None:
         if self.state.prepared is None:
