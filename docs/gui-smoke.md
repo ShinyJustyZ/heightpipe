@@ -42,6 +42,14 @@ appears, use the page's vertical scrollbar. Menus/dialogs use the same theme.
 - Settings dialog: hints wrap, disabled values are readable, spin/combo
   arrows look clean.
 
+## Deferred polish issues (round 2 — do not re-report)
+
+Known issues reported in round 2 (Windows dark-mode combo popups, spin arrows,
+Step 2 inspecting indicator, invisible unchecked checkbox/radio indicators,
+confusing "One-click fixes", Start vs Resume wording, more debug logs during
+verification) are intentionally deferred to the polishing stage and tracked in
+[`KNOWN-ISSUES.md`](KNOWN-ISSUES.md) (KI-1 … KI-8).
+
 ## 1. Source page
 
 - [ ] App opens on **1 · Source data** with the header, step label and menu bar

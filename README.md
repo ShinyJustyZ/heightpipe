@@ -34,6 +34,7 @@ tuning pages, polish) follow after sign-off.
 | [`AGENTS.md`](AGENTS.md) | Working rules, invariants, architecture, env setup |
 | [`docs/STATUS.md`](docs/STATUS.md) | Live snapshot: what's done, the next task, decisions, gotchas |
 | [`docs/gui-smoke.md`](docs/gui-smoke.md) | Manual GUI smoke checklist and review questions |
+| [`docs/KNOWN-ISSUES.md`](docs/KNOWN-ISSUES.md) | Deferred polish issues (KI-1 … KI-8 from Stage 5 review round 2, planned for Stage 8) |
 | [`PLAN.md`](PLAN.md) | Full staged build plan with checkboxes and acceptance criteria |
 | [`docs/REFERENCE.md`](docs/REFERENCE.md) | Condensed formulas, formats, reference script map |
 | [`docs/STYLE.md`](docs/STYLE.md) | File style, coding conventions, testing, git rules |

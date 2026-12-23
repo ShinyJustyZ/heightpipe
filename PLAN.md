@@ -261,6 +261,12 @@ logic separated from widgets and tested.
 ## Stage 8 — Polish, docs, packaging
 
 **Deliverables**
+- [ ] GUI polish pass: fix deferred issues KI-1 … KI-8 from
+  `docs/KNOWN-ISSUES.md` (Windows light + dark mode palettes/popups, proper
+  spin-box arrows, inspect-busy indicator, visible checkbox/radio indicators,
+  clearer "One-click fixes" guidance, clarify Start vs Resume, more debug
+  logs/progress during verification). Verify each in both OS modes; tick the
+  boxes in `docs/KNOWN-ISSUES.md`.
 - [ ] User docs (`README.md` quickstart, PNG vs QET1 notes).
 - [ ] Robust errors/edge cases: long paths, read-only output, interrupted
   writes, corrupt sources, huge elevation ranges, missing GDAL.

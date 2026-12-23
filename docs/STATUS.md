@@ -5,11 +5,11 @@
 
 ## Current snapshot
 
-- **Phase:** Stages 0–4 complete; Stage 5 GUI foundation **built; review
-  round 1 feedback addressed and awaiting user re-review/sign-off** (PLAN
-  Stage 5 boxes are intentionally still unchecked until the user signs off
-  per `AGENTS.md`).
-- **Last commit:** `Stage 5: address GUI review round 1 feedback`.
+- **Phase:** Stages 0–4 complete; Stage 5 GUI foundation **built, review
+  round 1 fixes applied; round 2 polish issues deliberately deferred by the
+  user to the polishing stage** (tracked in `docs/KNOWN-ISSUES.md`). PLAN
+  Stage 5 boxes stay unchecked until user sign-off.
+- **Last commit:** `docs: record deferred GUI polish issues (Stage 5 review round 2)`.
 - **Code state:** Stage 0 core/config/util + Stage 1 `geo/` + Stage 2
   `formats/` + `tiling/` + Stage 3 `pipeline/` (bounds_out, verify_stage,
   orchestrator) + Stage 4 `lidar/` (discover, classification, options,
@@ -49,19 +49,19 @@
 
 ## Next task (start here)
 
-Stage 5 — **user re-review** of the GUI after round 1 fixes, then tick
-`PLAN.md` Stage 5 boxes:
+Stage 5 — **user sign-off** pending; round 2 polish items deferred:
 
-1. Launch `.venv\Scripts\python.exe -m heightpipe` and re-walk
-   `docs/gui-smoke.md` (pages, settings dialog, error dialogs, cancel/resume,
-   PNG + QET1, classified LAS, missing CRS).
-2. Confirm the review round 1 issues below are gone (header/footer styling,
-   menu hover, title duplication, page clipping, progress bar 100% bug,
-   raw CRS booleans, log/result completeness, estimate mismatch, tile-status
-   wording, settings dialog).
-3. Collect any remaining feedback, apply it, re-run tests + offscreen smoke,
-   record feedback in this file. After explicit user sign-off, mark Stage 5
-   checks `[x]` and move to Stage 6 (preview & maps).
+1. Round 2 interactive review (Windows dark mode) raised 8 polish issues
+   (dark-mode combo popups, spin arrows as black squares, weak inspecting
+   indicator, invisible unchecked checkbox/radio indicators, confusing
+   "One-click fixes", unclear Start vs Resume, more debug log detail during
+   verification). Per the user's instruction these were **not** implemented
+   now; they are recorded in `docs/KNOWN-ISSUES.md` (KI-1 … KI-8) and assigned
+   to the Stage 8 polishing pass. Do not start them unless the user asks.
+2. Do not move to Stage 6 without the user's go-ahead; Stages 4 and 5 remain
+   the focus. Launch `.venv\Scripts\python.exe -m heightpipe` if the user asks
+   for a Stage 5 re-check; after explicit sign-off mark the Stage 5 boxes
+   `[x]` in `PLAN.md` and record the sign-off here.
 
 ### Stage 5 review feedback log
 
@@ -114,6 +114,24 @@ Stage 5 — **user re-review** of the GUI after round 1 fixes, then tick
   secondary white, status bar visible. Re-ran unit/integration tests, ruff,
   and the three GUI smoke scripts (raster PNG+QET1, LiDAR + missing CRS,
   settings dialog). Interactive on-screen review by the user is still needed.
+
+**Round 2 (user interactive review, Windows dark mode)** — reported and
+**deferred by the user to the polishing stage** (do not implement during
+Stages 4/5 unless asked; tracked as KI-1 … KI-8 in `docs/KNOWN-ISSUES.md`):
+
+- KI-1 Windows dark mode: combo-box popup entries in the Settings dialog
+  (tile resampling, output format) are black background with black text —
+  GUI must work well in both Windows light and dark mode.
+- KI-2 integer spin boxes show black squares instead of up/down arrows.
+- KI-3 Step 2: inspecting state needs a more noticeable text/progress
+  indicator that the dataset is currently being inspected.
+- KI-4 Step 2: "Heights are in feet" checkbox is invisible unless checked.
+- KI-5 Step 2: "One-click fixes" is confusing — unclear what the user is
+  supposed to do there.
+- KI-6 Step 3: PNG/QET1 radio dots are invisible except for the checked one.
+- KI-7 Step 4: unclear difference between "Start" and "Resume".
+- KI-8 Step 4: want more debug logs/detail in the log pane, especially while
+  verification runs (partly core verify progress/logging, not only GUI).
 
 Stage 5 implementation summary:
 - `gui/app.py`: `create_app()` (Fusion style, `STYLESHEET`) + `main()` (lazy
@@ -409,6 +427,17 @@ Working CLI now:
   only shown while preparing; log sink lines are timestamped in
   `core/logging_setup.py`; tile progress messages are rendered as
   `tile x=…, y=…` by `gui/workers.format_progress`.
+
+- **D27 (Stage 5 review round 2, deferred):** the user asked to **not**
+  implement the round 2 polish issues now; they belong to the polishing stage
+  (Stage 8) or later. All eight items are logged in `docs/KNOWN-ISSUES.md`
+  (KI-1 dark-mode popups/palette for both Windows modes, KI-2 real spin-box
+  arrow glyphs, KI-3 clearer Step 2 inspecting indicator, KI-4 visible
+  unchecked "feet" checkbox, KI-5 clearer "One-click fixes" purpose/guidance,
+  KI-6 visible unchecked PNG/QET1 radio indicators, KI-7 explain Start vs
+  Resume, KI-8 more Step 4/verify debug progress & logs). Likely shared root
+  causes: hard-coded light QSS colors vs Windows dark palette on unstyled
+  subcontrols/popups. Stage 5 code was not changed for these.
 
 ## Known gotchas / hints
 
