@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -153,13 +154,17 @@ def inspect_raster(path: Path | str, *, compute_stats: bool = True) -> RasterInf
         ds = None
 
 
-def inspect_source(source_dir: Path | str, *, compute_stats: bool = True) -> DatasetInspection:
-    """Discover and inspect all rasters in source_dir and aggregate the results."""
-    root = Path(source_dir)
-    paths = discover_rasters(root)
-    if not paths:
-        raise GeoError(f"no raster files (.tif/.tiff/.img) found in {root}")
-    files = tuple(inspect_raster(p, compute_stats=compute_stats) for p in paths)
+def inspect_rasters(
+    paths: Sequence[Path | str],
+    *,
+    source_dir: Path | str | None = None,
+    compute_stats: bool = True,
+) -> DatasetInspection:
+    """Inspect explicit raster paths and aggregate them into a DatasetInspection."""
+    path_list = [Path(p) for p in paths]
+    if not path_list:
+        raise GeoError("no raster files to inspect")
+    files = tuple(inspect_raster(p, compute_stats=compute_stats) for p in path_list)
     crs_keys = {(info.crs_present, info.epsg) for info in files}
     epsg_values = {info.epsg for info in files if info.crs_present and info.epsg is not None}
     common_epsg = next(iter(epsg_values)) if len(epsg_values) == 1 else None
@@ -190,7 +195,7 @@ def inspect_source(source_dir: Path | str, *, compute_stats: bool = True) -> Dat
     lows = [info.min_value for info in files if info.min_value is not None]
     highs = [info.max_value for info in files if info.max_value is not None]
     return DatasetInspection(
-        source_dir=root,
+        source_dir=Path(source_dir) if source_dir is not None else path_list[0].parent,
         files=files,
         common_epsg=common_epsg,
         crs_consistent=crs_consistent,
@@ -200,3 +205,12 @@ def inspect_source(source_dir: Path | str, *, compute_stats: bool = True) -> Dat
         min_value=(min(lows) if lows else None),
         max_value=(max(highs) if highs else None),
     )
+
+
+def inspect_source(source_dir: Path | str, *, compute_stats: bool = True) -> DatasetInspection:
+    """Discover and inspect all rasters in source_dir and aggregate the results."""
+    root = Path(source_dir)
+    paths = discover_rasters(root)
+    if not paths:
+        raise GeoError(f"no raster files (.tif/.tiff/.img) found in {root}")
+    return inspect_rasters(paths, source_dir=root, compute_stats=compute_stats)

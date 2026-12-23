@@ -5,16 +5,21 @@
 
 ## Current snapshot
 
-- **Phase:** Stages 0–3 complete; Stage 4 next (not started).
-- **Last commit:** `Stage 3: exclude skipped empty tiles from verify`.
+- **Phase:** Stages 0–4 complete; Stage 5 (GUI foundation) built and awaiting
+  user review before ticking boxes.
+- **Last commit:** `Stage 4: LiDAR preparation (classified-first)`.
 - **Code state:** Stage 0 core/config/util + Stage 1 `geo/` + Stage 2
   `formats/` + `tiling/` + Stage 3 `pipeline/` (bounds_out, verify_stage,
-  orchestrator), full CLI `inspect`/`prepare`/`tile`/`run`/`verify` (handlers
-  in `cli_commands.py`). 199 tests green, ruff check + format clean.
+  orchestrator) + Stage 4 `lidar/` (discover, classification, options,
+  rasterize/grid/geotiff, cloudcompare, pdal_ground, sample, tuning, variants)
+  + `pipeline/inspect_stage.py`; CLI `inspect`/`prepare`/`tile`/`run`/`verify`
+  (handlers in `cli_commands.py`, shared flags in `cli_support.py`). 260 tests
+  green, ruff check + format clean.
 - **Real-data smoke test:** verified on `../sample_provider_dataset_tiff`
   (PNG, zoom 16, 5500 planned / 4703 written / 797 empty / 0 failed, verify
   OK, bounds `minX: 10.2727822, minZ: 58.9683846, maxX: 10.5699216,
-  maxZ: 59.2462658`, output `out/SampleProvider/`). Policy: rerun after any
+  maxZ: 59.2462658`, output `out/SampleProvider/`). Re-verified after Stage 4
+  changes (same numbers, verify OK, nodata 3.2%). Policy: rerun after any
   prepare/tile/bounds/verify change (see `AGENTS.md` → "Real-data smoke
   test").
 
@@ -26,30 +31,33 @@
 - Verified via uv dry-run on Windows: Python 3.12 resolves `gdal==3.13.4`,
   `PySide6==6.12.1`, `laspy==2.7.0`, `zstandard`, `numpy`, `Pillow` from PyPI.
 - Setup (done for this machine's `.venv`): `uv venv --python 3.12`, then
-  `uv pip install -e ".[qet1,lidar,dev]"` (`gui` extra not installed yet;
-  PySide6 will install when Stage 5 starts) + GDAL wheel from
+  `uv pip install -e ".[qet1,lidar,dev]"` + GDAL wheel from
   cgohlke/geospatial-wheels (`gdal-3.13.3-cp312-cp312-win_amd64.whl`); run
   all commands via `.venv\Scripts\python.exe` or `uv run ...`.
-- Not installed / not needed: conda, QGIS, CloudCompare, PDAL.
+  Stage 4 added `lazrs==0.9.0` (LAZ backend for laspy) and Stage 5 added
+  `PySide6==6.12.1` (with addons/essentials/webengine/pdf) to `.venv`.
+- Not installed / not needed: conda, QGIS, CloudCompare, PDAL (external
+  engines give clear "not installed" errors).
 
 ## Next task (start here)
 
-Stage 4 — LiDAR preparation (classified-first), see `PLAN.md` Stage 4:
-
-1. `lidar/discover.py`, `classification.py`, `rasterize.py`, `cloudcompare.py`,
-   `pdal_ground.py`, `tuning.py`.
-2. Classified LAS/LAZ -> DEM via `laspy`; optional external engines with
-   graceful "not installed" errors.
-3. Unit/integration tests with synthetic LAS fixtures; no subprocess/network
-   in unit tests.
+Stage 5 — GUI foundation: user review of the built pages/dialogs (see
+`docs/gui-smoke.md`), apply feedback, then tick `PLAN.md` Stage 5 boxes.
+After sign-off → Stage 6 preview & maps.
 
 Working CLI now:
+- `inspect --source DIR [--json]` (rasters and/or LiDAR)
 - `prepare --source DIR --work DIR [--name N --epsg E --nodata V --feet --zoom Z]`
+  plus LiDAR flags (`--lidar-engine`, `--lidar-codes`, `--lidar-range`,
+  `--lidar-grid-step`, `--lidar-stat`, `--lidar-fill`, `--lidar-fill-iterations`,
+  `--lidar-scene`, `--lidar-cloth-resolution`, `--lidar-class-threshold`,
+  `--cloudcompare`, `--cloudcompare-sf-index`, `--cloudcompare-filter-min/max`)
 - `tile --work WORK --out ROOT [--name N --format png|qet1 --scale 4
   --workers W --resume --zoom Z]` (writes bounds.txt after successful tiling)
 - `run --source DIR --out ROOT [--work DIR --name N --format png|qet1
-  --zoom Z --scale 4 --workers W --resume --dry-run --json]` (prepare -> tile
-  -> bounds.txt -> verify; default work is `<out>/.heightpipe/<name>`)
+  --zoom Z --scale 4 --workers W --resume --dry-run --json]` + LiDAR flags
+  (prepare -> tile -> bounds.txt -> verify; default work is
+  `<out>/.heightpipe/<name>`)
 - `verify --dataset DATASET_DIR [--format png|qet1 --zoom Z --scale 4
   --source warped.vrt --json]`
 
@@ -95,6 +103,27 @@ Working CLI now:
   `cli_commands.py` handlers); end-to-end integration tests for PNG and QET1,
   mock processor discovery, dry-run, failed tiling writes no bounds, CLI
   prepare/tile/resume/verify. `heights.json` never read or written.
+- [x] Stage 4 LiDAR preparation: `lidar/discover.py` (`LidarInfo`,
+  `LidarDiscovery`, recursive `.las/.laz` discovery, header metadata, WKT /
+  GeoTIFF-key CRS -> EPSG), `lidar/classification.py` (histogram, ASPRS
+  names, `ClassSelection` codes/range parsing + `matches`, re-exports point
+  filters), `lidar/points.py` (chunked x/y/z/classification reading, boolean
+  mask filter), `lidar/options.py` (`RasterizeParams`, `CsfParams`,
+  `LidarOptions`, engines `laspy` / `cloudcompare-csf` /
+  `cloudcompare-classified` / `pdal-csf`), `lidar/grid.py` + `lidar/geotiff.py`
+  + `lidar/rasterize.py` (north-up grid snapping, streaming per-cell
+  min/avg accumulator, optional nearest fill, crop to valid extent, atomic
+  float32 GeoTIFF with NoData −32768 + EPSG), `lidar/cloudcompare.py`
+  (argument construction matching reference flags, discovery via arg/env/PATH,
+  subprocess error capture, output move + NoData/projection stamp),
+  `lidar/pdal_ground.py` (CSF pipeline JSON, `pdal pipeline` wrapper),
+  `lidar/sample.py` + `lidar/variants.py` + `lidar/tuning.py` (sample area,
+  deterministic subsample, classified + external variants, fake-backend
+  injection). `prepare`/`run`/`inspect` accept LiDAR inputs and flags;
+  `prepare_dataset` rasterizes LiDAR into `work/dem/lidar/` before Stage 1;
+  `pipeline/inspect_stage.py` combines raster + LiDAR inspection; tests cover
+  discover/classification/rasterize/cloudcompare/pdal/tuning and an
+  end-to-end LAS -> DEM -> PNG/QET1 tiles + bounds + verify flow.
 
 ## Decisions log
 
@@ -178,6 +207,40 @@ Working CLI now:
   bounds `minX: 10.2727822, minZ: 58.9683846, maxX: 10.5699216,
   maxZ: 59.2462658`, output `out/SampleProvider/`, git-ignored).
 
+- **D20 (Stage 4):** LiDAR preparation is classified-first via `laspy`
+  (`engine="laspy"`, default ground code 2 = ASPRS ground). `prepare_dataset`
+  discovers `.las/.laz` alongside rasters, rasterizes each file to
+  `<work>/dem/lidar/NNNN_<stem>.tif` (north-up grid snapped outward to
+  `grid_step`, default 1.0; per-cell `min` default or `avg`; NoData `-32768`;
+  optional `empty_fill="nearest"` with 2 iterations; cropped to valid extent)
+  and feeds those GeoTIFFs into the existing Stage 1 VRT/warp pipeline. LAS
+  CRS comes from `LASF_Projection` WKT (record 2112) or GeoTIFF GeoKeys
+  (record 34735); missing CRS requires `--epsg` exactly like rasters.
+  Selection flags: `--lidar-codes` (e.g. `2` or `2,5`) or `--lidar-range`
+  (inclusive `MIN-MAX`; mutually exclusive with codes). No matching points ->
+  `LidarError` listing available classes/counts.
+- **D21 (Stage 4):** External engines are optional and only used when chosen:
+  `cloudcompare-csf` / `cloudcompare-classified` (reference CLI flags:
+  `-SILENT -O -GLOBAL_SHIFT AUTO <file> [-CSF ... | -AUTO_SAVE OFF
+  -SET_ACTIVE_SF i -FILTER_SF min max] -RASTERIZE -GRID_STEP s -VERT_DIR 2
+  -PROJ MIN|AVG -SF_PROJ AVG -EMPTY_FILL INTERP -OUTPUT_RASTER_Z`) and
+  `pdal-csf` (`readers.las -> filters.csf -> filters.range
+  Classification[2:2] -> writers.gdal`). Executables are found via explicit
+  option, `HEIGHTPIPE_CLOUDCOMPARE` / `HEIGHTPIPE_PDAL`, then PATH; missing
+  binaries raise `ExternalToolError` with install hints before any output is
+  written. CloudCompare/PDAL are not installed on this machine, so only
+  argument construction, discovery and failure capture are tested (no real
+  engine run verified).
+- **D22 (Stage 4):** `laspy` is imported lazily in `lidar/discover.py`;
+  `lazrs` added to the `lidar` optional extra and installed in `.venv` so
+  `.laz` files work. `lidar/` also adds small helper modules beyond the PLAN
+  list (`options.py`, `points.py`, `grid.py`, `geotiff.py`, `sample.py`,
+  `variants.py`) to keep every `.py` file under ~300 lines while preserving
+  imports from the PLAN-named modules (`classification`/`rasterize`/`tuning`
+  re-export moved names). `LidarOptions` / `ClassSelection` / `RasterizeParams`
+  / `CsfParams` / `TuningVariant` support `to_dict`/`from_dict` for Stage 7
+  persistence.
+
 ## Known gotchas / hints
 
 - `heights.json` in `../test_run/` has a UTF-8 BOM; that's why `jsonio` reads
@@ -223,6 +286,14 @@ Working CLI now:
   matches the reference (bounds come from the warped raster's wgs84Extent),
   so tests allow ~0.01 deg tolerance. `GDAL_PAM_ENABLED=NO` avoids .aux.xml
   sidecars next to sources.
+- LiDAR grid convention: `col = floor((x - origin_x) / step)`,
+  `row = floor((origin_y - y) / step)` (north-up), max-edge indices clipped to
+  the last cell, then the grid is cropped to the valid bounding box. Points
+  exactly on a grid line therefore land in the right/upper cell; synthetic
+  fixtures use cell-centre coordinates (`+0.5`).
+- `python -m heightpipe` starts the GUI from Stage 5 on; the headless CLI is
+  `python -m heightpipe.cli ...`. PySide6 is installed in `.venv`
+  (`PySide6==6.12.1`); `QT_QPA_PLATFORM=offscreen` works for smoke scripts.
 - Tile-range math takes the max_x / min_y edges as exclusive-ish by stepping
   one ULP back in tile-index space, so an extent ending exactly on a tile
   boundary does not include the neighbouring tile.

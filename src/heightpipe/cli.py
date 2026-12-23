@@ -15,6 +15,7 @@ from heightpipe.cli_commands import (
     cmd_tile,
     cmd_verify,
 )
+from heightpipe.cli_support import add_lidar_arguments
 from heightpipe.core.errors import HeightPipeError
 
 
@@ -41,6 +42,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--feet", action="store_true", help="convert heights feet -> metres"
     )
     prepare_parser.add_argument("--zoom", type=int, help="target zoom (default: suggested)")
+    add_lidar_arguments(prepare_parser)
     prepare_parser.add_argument("--json", action="store_true", help="print JSON output")
     prepare_parser.set_defaults(func=cmd_prepare)
 
@@ -73,6 +75,7 @@ def build_parser() -> argparse.ArgumentParser:
     run_parser.add_argument("--resampling", help="resampling algorithm (default near)")
     run_parser.add_argument("--workers", type=int, help="worker process count")
     run_parser.add_argument("--resume", action="store_true", help="skip valid existing tiles")
+    add_lidar_arguments(run_parser)
     run_parser.add_argument("--dry-run", action="store_true", help="plan only; write no tiles")
     run_parser.add_argument("--json", action="store_true", help="print JSON output")
     run_parser.set_defaults(func=cmd_run)

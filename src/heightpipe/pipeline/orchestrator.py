@@ -10,6 +10,7 @@ from heightpipe.config.settings import Settings
 from heightpipe.core.errors import HeightPipeError
 from heightpipe.core.events import CancelToken, ProgressCallback, emit_progress
 from heightpipe.core.paths import dataset_dir, validate_dataset_name
+from heightpipe.lidar.options import LidarOptions
 from heightpipe.pipeline.bounds_out import write_bounds
 from heightpipe.pipeline.prepare_stage import PrepareResult, prepare_dataset
 from heightpipe.pipeline.verify_stage import VerifyReport, verify_dataset
@@ -64,28 +65,42 @@ def run_pipeline(
     nodata_value: float | None = None,
     feet_to_metres: bool = False,
     zoom: int | None = None,
+    lidar_options: LidarOptions | None = None,
     resume: bool = False,
     dry_run: bool = False,
+    prepared: PrepareResult | None = None,
     progress: ProgressCallback | None = None,
     cancel_token: CancelToken | None = None,
 ) -> RunResult:
-    """Run prepare → tile → bounds → verify; bounds.txt is written only if tiling succeeds."""
+    """Run prepare → tile → bounds → verify; bounds.txt is written only if tiling succeeds.
+
+    Pass `prepared` (from an earlier prepare_dataset call) to skip re-running prepare.
+    """
     source = Path(source_dir)
     out = Path(out_root)
-    dataset_name = validate_dataset_name(name if name is not None else source.name)
-    work = Path(work_dir) if work_dir is not None else default_work_dir(out, source, dataset_name)
-    emit_progress(progress, STAGE_NAME, 0, 4, "prepare")
-    prepared = prepare_dataset(
-        source,
-        work,
-        name=dataset_name,
-        epsg=epsg,
-        nodata_value=nodata_value,
-        feet_to_metres=feet_to_metres,
-        zoom=zoom,
-        progress=progress,
-        cancel_token=cancel_token,
-    )
+    if prepared is not None:
+        prepared_result = prepared
+        dataset_name = validate_dataset_name(name if name is not None else prepared_result.name)
+        emit_progress(progress, STAGE_NAME, 1, 4, "using prepared DEM")
+    else:
+        dataset_name = validate_dataset_name(name if name is not None else source.name)
+        work = (
+            Path(work_dir) if work_dir is not None else default_work_dir(out, source, dataset_name)
+        )
+        emit_progress(progress, STAGE_NAME, 0, 4, "prepare")
+        prepared_result = prepare_dataset(
+            source,
+            work,
+            name=dataset_name,
+            epsg=epsg,
+            nodata_value=nodata_value,
+            feet_to_metres=feet_to_metres,
+            zoom=zoom,
+            lidar_options=lidar_options,
+            progress=progress,
+            cancel_token=cancel_token,
+        )
+    prepared = prepared_result
     plan = plan_tiles(prepared.bounds, prepared.zoom)
     out_dataset = dataset_dir(out, dataset_name)
     if dry_run:

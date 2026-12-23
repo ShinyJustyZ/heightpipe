@@ -19,10 +19,12 @@ custom terrain datasets.
 
 ## Status
 
-Stages 0–3 are implemented: headless `inspect`, `prepare`, `tile`, `run` and
-`verify` work on GeoTIFF/IMG sources (working copies, CRS/flip/NoData fixes,
-3857 VRT, bounds/zoom/stats, Terrarium PNG + QET1 tiles, `bounds.txt`, resume
-and verification). Stage 4 (LiDAR) is next; GUI work starts in Stage 5.
+Stages 0–4 are implemented: headless `inspect`, `prepare`, `tile`, `run` and
+`verify` work on GeoTIFF/IMG rasters and classified LAS/LAZ LiDAR (working
+copies, CRS/flip/NoData fixes, 3857 VRT, bounds/zoom/stats, Terrarium PNG +
+QET1 tiles, `bounds.txt`, resume, verification, optional CloudCompare/PDAL CSF
+engines). Stage 5 (PySide6 GUI) is in progress; stages 6–8 (preview,
+verify/LiDAR tuning pages, polish) follow.
 
 | Doc | Purpose |
 |-----|---------|

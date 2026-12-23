@@ -8,8 +8,13 @@ import logging
 from dataclasses import replace
 from pathlib import Path
 
+from heightpipe.cli_support import (
+    bounds_from_dataset,
+    find_zoom,
+    lidar_options_from_args,
+    settings_for_args,
+)
 from heightpipe.core.errors import HeightPipeError
-from heightpipe.core.models import Bounds
 
 EXIT_OK = 0
 EXIT_ERROR = 1
@@ -21,35 +26,62 @@ def _print_json(data: object) -> None:
 
 def cmd_inspect(args: argparse.Namespace) -> int:
     from heightpipe.core.logging_setup import configure_logging
-    from heightpipe.geo.inspect import inspect_source
+    from heightpipe.pipeline.inspect_stage import inspect_inputs
 
     configure_logging(level=logging.WARNING, stream=False)
-    result = inspect_source(args.source)
+    result = inspect_inputs(args.source)
     if args.json:
         _print_json(result.to_dict())
         return EXIT_OK
     crs_text = f"EPSG:{result.common_epsg}" if result.common_epsg else "missing/inconsistent"
+    total_files = (len(result.raster.files) if result.raster else 0) + (
+        len(result.lidar.files) if result.lidar else 0
+    )
     print(f"source: {result.source_dir}")
-    print(f"files: {len(result.files)}")
+    print(f"kind: {result.kind}")
+    print(f"files: {total_files}")
     print(f"crs: {crs_text} (consistent={result.crs_consistent}, missing={result.has_missing_crs})")
-    print(f"resolution: {result.resolution:g} (source CRS units)")
-    print(f"extent: {', '.join(f'{v:g}' for v in result.extent)}")
-    if result.min_value is not None and result.max_value is not None:
-        print(f"elevation: {result.min_value:g} .. {result.max_value:g}")
-    for info in result.files:
-        flags = []
-        if not info.crs_present:
-            flags.append("no-crs")
-        if info.flipped:
-            flags.append("flipped")
-        if info.nodata is None:
-            flags.append("no-nodata")
-        flag_text = f" [{', '.join(flags)}]" if flags else ""
+    extent = result.extent
+    print(f"extent: {', '.join(f'{v:g}' for v in extent)}")
+    if result.raster is not None:
+        raster = result.raster
+        print(f"resolution: {raster.resolution:g} (source CRS units)")
+        if raster.min_value is not None and raster.max_value is not None:
+            print(f"elevation: {raster.min_value:g} .. {raster.max_value:g}")
+        for info in raster.files:
+            flags = []
+            if not info.crs_present:
+                flags.append("no-crs")
+            if info.flipped:
+                flags.append("flipped")
+            if info.nodata is None:
+                flags.append("no-nodata")
+            flag_text = f" [{', '.join(flags)}]" if flags else ""
+            print(
+                f"  {info.path}: {info.width}x{info.height} x{info.bands} {info.dtype}, "
+                f"px=({info.pixel_size_x:g}, {info.pixel_size_y:g}), "
+                f"epsg={info.epsg}, nodata={info.nodata}{flag_text}"
+            )
+    if result.lidar is not None:
+        lidar = result.lidar
         print(
-            f"  {info.path}: {info.width}x{info.height} x{info.bands} {info.dtype}, "
-            f"px=({info.pixel_size_x:g}, {info.pixel_size_y:g}), "
-            f"epsg={info.epsg}, nodata={info.nodata}{flag_text}"
+            f"lidar: {len(lidar.files)} file(s), {lidar.total_points} points, "
+            f"z={lidar.min_z:g}..{lidar.max_z:g}"
         )
+        for info in lidar.files:
+            histogram = result.histogram_for(info.path)
+            classes = (
+                ", ".join(
+                    f"{row['code']} {row['name']}: {row['count']}" for row in histogram.rows()
+                )
+                if histogram is not None
+                else "run with histograms for class counts"
+            )
+            print(
+                f"  {info.path}: {info.point_count} points, "
+                f"x={info.min_x:g}..{info.max_x:g}, y={info.min_y:g}..{info.max_y:g}, "
+                f"epsg={info.epsg}, classes: {classes}"
+            )
     return EXIT_OK
 
 
@@ -66,6 +98,7 @@ def cmd_prepare(args: argparse.Namespace) -> int:
         nodata_value=args.nodata,
         feet_to_metres=args.feet,
         zoom=args.zoom,
+        lidar_options=lidar_options_from_args(args),
     )
     if args.json:
         _print_json(result.to_dict())
@@ -82,42 +115,25 @@ def cmd_prepare(args: argparse.Namespace) -> int:
     )
     if result.elevation is not None:
         print(f"elevation: {result.elevation.min_value} .. {result.elevation.max_value} m")
+    if result.lidar_files:
+        print(
+            f"lidar: {len(result.lidar_files)} file(s) -> {len(result.lidar_rasters)} DEM raster(s)"
+        )
+        for raster in result.lidar_rasters:
+            z_text = (
+                f"{raster.min_z:g}..{raster.max_z:g} m"
+                if raster.min_z is not None and raster.max_z is not None
+                else "empty"
+            )
+            print(
+                f"  {raster.path.name}: {raster.spec.width}x{raster.spec.height} "
+                f"step={raster.spec.grid_step:g} stat={raster.cell_stat} "
+                f"cells={raster.filled_cells} z={z_text}"
+            )
     print(f"fixes: {result.fixes}")
     for warning in result.warnings:
         print(f"warning: {warning}")
     return EXIT_OK
-
-
-def _bounds_from_dataset(data: dict) -> Bounds:
-    from heightpipe.core.errors import TilingError
-
-    raw = data.get("bounds")
-    if not isinstance(raw, dict):
-        raise TilingError("dataset.json has no bounds object; rerun prepare")
-    try:
-        return Bounds(
-            float(raw["min_x"]), float(raw["min_z"]), float(raw["max_x"]), float(raw["max_z"])
-        )
-    except (KeyError, TypeError, ValueError) as exc:
-        raise TilingError(f"dataset.json has invalid bounds: {exc}") from exc
-
-
-def _settings_for(args: argparse.Namespace):
-    from heightpipe.config.settings import load as load_settings
-
-    base = load_settings()
-    return replace(
-        base,
-        output_format=getattr(args, "format", None) or base.output_format,
-        qet1_scale=int(args.scale) if getattr(args, "scale", None) is not None else base.qet1_scale,
-        zstd_level=(
-            int(args.zstd_level)
-            if getattr(args, "zstd_level", None) is not None
-            else base.zstd_level
-        ),
-        resampling=getattr(args, "resampling", None) or base.resampling,
-        workers=int(args.workers) if getattr(args, "workers", None) is not None else base.workers,
-    )
 
 
 def cmd_tile(args: argparse.Namespace) -> int:
@@ -137,11 +153,11 @@ def cmd_tile(args: argparse.Namespace) -> int:
     if not isinstance(source, str) or not Path(source).is_file():
         raise HeightPipeError(f"prepared DEM VRT is missing ({source!r}); rerun prepare")
     name = validate_dataset_name(args.name or str(data.get("name") or work.name))
-    settings = _settings_for(args)
+    settings = settings_for_args(args)
     settings = replace(settings, output_format=args.format)
     settings.validate()
     zoom = int(args.zoom) if args.zoom is not None else int(data.get("zoom", 0))
-    bounds = _bounds_from_dataset(data)
+    bounds = bounds_from_dataset(data)
     plan = plan_tiles(bounds, zoom)
     out_dataset = dataset_dir(args.out, name)
     job = TileJob(
@@ -180,7 +196,7 @@ def cmd_run(args: argparse.Namespace) -> int:
     from heightpipe.pipeline.orchestrator import run_pipeline
 
     configure_logging(level=logging.WARNING, stream=False)
-    settings = _settings_for(args)
+    settings = settings_for_args(args)
     settings.validate()
     result = run_pipeline(
         args.source,
@@ -192,6 +208,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         nodata_value=args.nodata,
         feet_to_metres=args.feet,
         zoom=args.zoom,
+        lidar_options=lidar_options_from_args(args),
         resume=bool(args.resume),
         dry_run=bool(args.dry_run),
     )
@@ -229,29 +246,6 @@ def cmd_run(args: argparse.Namespace) -> int:
     return EXIT_OK if result.ok else EXIT_ERROR
 
 
-def _find_zoom(dataset: Path, requested: int | None) -> int:
-    from heightpipe.core.errors import VerificationError
-
-    if requested is not None:
-        return int(requested)
-    zooms = (
-        sorted(
-            int(p.name)
-            for p in dataset.iterdir()
-            if p.is_dir() and p.name.isdigit() and not p.name.startswith(".")
-        )
-        if dataset.is_dir()
-        else []
-    )
-    if not zooms:
-        raise VerificationError(f"no numeric zoom folder found in {dataset}")
-    if len(zooms) > 1:
-        raise VerificationError(
-            f"multiple zoom folders {zooms} in {dataset}; pass --zoom to choose one"
-        )
-    return zooms[0]
-
-
 def cmd_verify(args: argparse.Namespace) -> int:
     from heightpipe.core.logging_setup import configure_logging
     from heightpipe.core.paths import bounds_path, zoom_dir
@@ -261,13 +255,13 @@ def cmd_verify(args: argparse.Namespace) -> int:
 
     configure_logging(level=logging.WARNING, stream=False)
     dataset = Path(args.dataset)
-    zoom = _find_zoom(dataset, args.zoom)
+    zoom = find_zoom(dataset, args.zoom)
     fmt_name = args.format
     if fmt_name is None:
         root = zoom_dir(dataset, zoom)
         has_qet1 = root.is_dir() and any(root.rglob("*.qet1"))
         fmt_name = "qet1" if has_qet1 else "png"
-    settings = _settings_for(args)
+    settings = settings_for_args(args)
     settings = replace(settings, output_format=fmt_name)
     settings.validate()
     bounds = parse_bounds_txt(bounds_path(dataset))

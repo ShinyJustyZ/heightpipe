@@ -75,3 +75,54 @@ def ramp():
         )
 
     return _ramp
+
+
+@pytest.fixture
+def make_las():
+    """Return a factory writing a small LAS file with laspy (optional WKT CRS VLR)."""
+    pytest.importorskip("laspy")
+
+    def _make(
+        path: Path | str,
+        x,
+        y,
+        z,
+        *,
+        classification=None,
+        epsg: int | None = None,
+        wkt: str | None = None,
+        version: str = "1.2",
+        point_format: int = 3,
+    ) -> Path:
+        import laspy
+
+        target = Path(path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        xs = np.asarray(x, dtype="float64").ravel()
+        ys = np.asarray(y, dtype="float64").ravel()
+        zs = np.asarray(z, dtype="float64").ravel()
+        header = laspy.LasHeader(point_format=point_format, version=version)
+        header.scales = np.array([0.001, 0.001, 0.001])
+        if xs.size:
+            header.offsets = np.array(
+                [float(np.floor(xs.min())), float(np.floor(ys.min())), float(np.floor(zs.min()))]
+            )
+        las = laspy.LasData(header)
+        las.x, las.y, las.z = xs, ys, zs
+        if classification is None:
+            classification = np.full(xs.size, 2, dtype="uint8")
+        las.classification = np.asarray(classification, dtype="uint8").ravel()
+        if wkt is None and epsg is not None:
+            from osgeo import osr
+
+            srs = osr.SpatialReference()
+            srs.ImportFromEPSG(int(epsg))
+            wkt = srs.ExportToWkt()
+        if wkt is not None:
+            from laspy.vlrs.known import WktCoordinateSystemVlr
+
+            las.header.vlrs.append(WktCoordinateSystemVlr(wkt))
+        las.write(str(target))
+        return target
+
+    return _make

@@ -156,17 +156,17 @@ tiles; end-to-end integration test for both formats.
 `lidar/tuning.py`.
 
 **Deliverables**
-- [ ] `lidar/discover.py`: scan `.las/.laz` recursively; metadata (point
+- [x] `lidar/discover.py`: scan `.las/.laz` recursively; metadata (point
   count, bounds, CRS if present).
-- [ ] `lidar/classification.py`: `laspy` histogram of classification codes +
+- [x] `lidar/classification.py`: `laspy` histogram of classification codes +
   counts; select ground codes/range; fast point filter.
-- [ ] `lidar/rasterize.py`: ground points → GeoTIFF (grid step, cell min/avg z,
+- [x] `lidar/rasterize.py`: ground points → GeoTIFF (grid step, cell min/avg z,
   NoData default −32768) feeding Stage 1.
-- [ ] `lidar/cloudcompare.py`: headless CLI wrapper (rasterize, optional CSF,
+- [x] `lidar/cloudcompare.py`: headless CLI wrapper (rasterize, optional CSF,
   classified filter), argument validation, error capture.
-- [ ] `lidar/pdal_ground.py`: optional PDAL CSF backend; graceful "not
+- [x] `lidar/pdal_ground.py`: optional PDAL CSF backend; graceful "not
   installed" capability check.
-- [ ] `lidar/tuning.py`: sample-tile selection + run filter variants on a
+- [x] `lidar/tuning.py`: sample-tile selection + run filter variants on a
   subsample (pure API used by the GUI tuning panel later).
 
 **Acceptance:** tiny synthetic LAS (written with `laspy`) classified path

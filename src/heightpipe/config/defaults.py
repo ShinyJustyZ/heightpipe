@@ -26,4 +26,19 @@ RASTER_EXTENSIONS = (".tif", ".tiff", ".img")
 ALLOWED_RESAMPLING = ("near", "bilinear", "cubic", "lanczos", "average")
 ALLOWED_OUTPUT_FORMATS = ("png", "qet1")
 
+LIDAR_EXTENSIONS = (".las", ".laz")
+DEFAULT_LIDAR_GRID_STEP = 1.0
+DEFAULT_LIDAR_NODATA = -32768.0
+DEFAULT_LIDAR_CELL_STAT = "min"
+DEFAULT_LIDAR_EMPTY_FILL = "nodata"
+DEFAULT_LIDAR_FILL_ITERATIONS = 2
+DEFAULT_ASPRS_GROUND_CODE = 2
+DEFAULT_CSF_SCENE = "SLOPE"
+DEFAULT_CSF_CLOTH_RESOLUTION = 0.5
+DEFAULT_CSF_CLASS_THRESHOLD = 0.5
+DEFAULT_LIDAR_ENGINE = "laspy"
+
+# Rough per-tile size heuristics for the GUI size estimate before tiling.
+ESTIMATED_TILE_BYTES = {"png": 28000, "qet1": 9000}
+
 APP_NAME = "heightpipe"
