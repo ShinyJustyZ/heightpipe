@@ -55,26 +55,26 @@ reference sample; no Qt imports outside `gui/`.
 `inspect`/`prepare`.
 
 **Deliverables**
-- [ ] `geo/gdal_env.py`: GDAL config (exceptions on, cache, thread safety).
-- [ ] `geo/inspect.py`: discover `.tif/.tiff/.img` recursively; per-file
+- [x] `geo/gdal_env.py`: GDAL config (exceptions on, cache, thread safety).
+- [x] `geo/inspect.py`: discover `.tif/.tiff/.img` recursively; per-file
   summary (CRS present?, EPSG, pixel size, N-S sign, NoData, bands, size);
   dataset aggregate (common CRS, extent, resolution, min/max).
-- [ ] `geo/crs.py`: read/set projection on a working copy; transform bounds to
+- [x] `geo/crs.py`: read/set projection on a working copy; transform bounds to
   WGS84; clear error when CRS is missing.
-- [ ] `geo/nodata.py`: detect missing/incorrect NoData; set on a working copy.
-- [ ] `geo/fix_flip.py`: detect positive N-S pixel size; rewrite corrected copy
+- [x] `geo/nodata.py`: detect missing/incorrect NoData; set on a working copy.
+- [x] `geo/fix_flip.py`: detect positive N-S pixel size; rewrite corrected copy
   (never mutate the source by default).
-- [ ] `geo/vrt.py`: build source VRT (`resolution="highest"`, bilinear,
+- [x] `geo/vrt.py`: build source VRT (`resolution="highest"`, bilinear,
   VRTNodata = manual value → first source NoData → `nan`).
-- [ ] `geo/warp.py`: warp VRT to EPSG:3857 (VRT or GTiff at target res).
-- [ ] `geo/stats.py`: min/max elevation (floor/ceil), feet→metres option.
-- [ ] `geo/zoom.py`: zoom suggestion `156543.03392 * cos(lat) / 2^z`;
+- [x] `geo/warp.py`: warp VRT to EPSG:3857 (VRT or GTiff at target res).
+- [x] `geo/stats.py`: min/max elevation (floor/ceil), feet→metres option.
+- [x] `geo/zoom.py`: zoom suggestion `156543.03392 * cos(lat) / 2^z`;
   resolution at zoom.
-- [ ] `geo/footprint.py`: tile range for a zoom from mercator bounds; tile
+- [x] `geo/footprint.py`: tile range for a zoom from mercator bounds; tile
   bounds; WGS84 bounds from warped raster.
-- [ ] `pipeline/prepare_stage.py`: runs the above on a source folder into a
+- [x] `pipeline/prepare_stage.py`: runs the above on a source folder into a
   clean `dem/` working set + `dataset.json` (inputs, CRS, bounds, zoom, stats).
-- [ ] CLI `inspect` and `prepare` subcommands (JSON output + human summary).
+- [x] CLI `inspect` and `prepare` subcommands (JSON output + human summary).
 
 **Acceptance:** on a synthetic GeoTIFF, `prepare` yields a 3857 VRT with correct
 bounds/zoom suggestion; flipped/NoData/missing-CRS cases handled on copies; no

@@ -19,8 +19,10 @@ custom terrain datasets.
 
 ## Status
 
-Early development. Only the Stage 0 scaffold exists; there is no runnable
-code yet.
+Early development. Stages 0–1 are implemented: headless `inspect` and
+`prepare` work on GeoTIFF/IMG sources (working copies, CRS/flip/NoData fixes,
+3857 VRT, bounds/zoom/stats). Tiling (`tile`/`run`) and the GUI arrive in
+Stages 2–5.
 
 | Doc | Purpose |
 |-----|---------|

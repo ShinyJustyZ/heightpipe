@@ -5,12 +5,12 @@
 
 ## Current snapshot
 
-- **Phase:** Stage 0 complete; Stage 1 next (not started).
-- **Last commit:** `Stage 0: foundations`.
-- **Code state:** `core/` (models, errors, events, logging_setup, paths),
-  `config/` (defaults, settings), `util/` (atomic, jsonio, humanize),
-  `cli.py` + `__main__.py` (inspect/prepare stubs, tile/run/verify stubs).
-  74 unit tests green, ruff clean.
+- **Phase:** Stage 0 and Stage 1 complete; Stage 2 next (not started).
+- **Last commit:** `Stage 1: raster inspection and preparation`.
+- **Code state:** Stage 0 core/config/util + Stage 1 `geo/` (gdal_env,
+  inspect, crs, nodata, fix_flip, vrt, warp, stats, zoom, footprint),
+  `pipeline/prepare_stage.py`, real CLI `inspect`/`prepare` (tile/run/verify
+  still stubs). 167 unit + 1 integration test green, ruff clean.
 
 ## Local environment (verified)
 
@@ -19,24 +19,31 @@
   ruff 0.17, pytest 9.1. System Python 3.10.6 is too old — do not use.
 - Verified via uv dry-run on Windows: Python 3.12 resolves `gdal==3.13.4`,
   `PySide6==6.12.1`, `laspy==2.7.0`, `zstandard`, `numpy`, `Pillow` from PyPI.
-- Setup (once): `uv venv --python 3.12` then
-  `uv pip install -e ".[qet1,gui,lidar,dev]" gdal`; run all commands via
-  `uv run ...`.
+- Setup (done for this machine's `.venv`): `uv venv --python 3.12`, then
+  `uv pip install -e ".[qet1,lidar,dev]"` (`gui` extra not installed yet;
+  PySide6 will install when Stage 5 starts) + GDAL wheel from
+  cgohlke/geospatial-wheels (`gdal-3.13.3-cp312-cp312-win_amd64.whl`); run
+  all commands via `.venv\Scripts\python.exe` or `uv run ...`.
 - Not installed / not needed: conda, QGIS, CloudCompare, PDAL.
 
 ## Next task (start here)
 
-Stage 1 — Raster inspection & preparation (headless), see `PLAN.md` Stage 1:
+Stage 2 — Formats & tiling core, see `PLAN.md` Stage 2:
 
-1. `geo/gdal_env.py`, `geo/inspect.py`, `geo/crs.py`, `geo/nodata.py`,
-   `geo/fix_flip.py`, `geo/vrt.py`, `geo/warp.py`, `geo/stats.py`,
-   `geo/zoom.py`, `geo/footprint.py`.
-2. `pipeline/prepare_stage.py` — runs the above on a source folder into a
-   clean `dem/` working set + `dataset.json`.
-3. CLI `inspect` and `prepare` subcommands (JSON output + human summary).
-4. Unit tests (zoom / tile-range math, synthetic GDAL raster round-trips) +
-   integration test on a synthetic GeoTIFF (flipped/NoData/missing-CRS cases
-   handled on copies; no source file mutated).
+1. `formats/base.py` (TileFormat protocol), `formats/terrarium.py` (PNG),
+   `formats/qet1.py` (self-contained codec per `docs/REFERENCE.md`),
+   `formats/registry.py` (`get_format`, `qet1_available`).
+2. `tiling/plan.py`, `tiling/sampler.py`, `tiling/writer.py`,
+   `tiling/state.py`, `tiling/runner.py`.
+3. CLI `tile` subcommand (`--format png|qet1`, `--scale`, `--workers`,
+   `--resume`).
+4. Unit + integration tests: round-trips for both formats (NoData, negative
+   elevations, overflow rejection), tile range math, resume, parallel runner
+   on tiny fixture, QET1 cross-check against
+   `../proprietary/qet1_processor/qet1_codec.py` when present.
+
+Note: `prepare` writes `<work>/dem/` (with `.heightpipe_work` marker) and
+`<work>/dataset.json`; the Stage 2/3 CLI will feed the warped VRT into tiling.
 
 ## Completed
 
@@ -48,6 +55,17 @@ Stage 1 — Raster inspection & preparation (headless), see `PLAN.md` Stage 1:
   `core/paths.py`, `config/defaults.py`, `config/settings.py`,
   `util/atomic.py`, `util/jsonio.py`, `util/humanize.py`, `cli.py` +
   `__main__.py` stubs, unit tests.
+- [x] Stage 1 geo modules: `gdal_env.py` (lazy GDAL, exceptions, cache, PAM
+  off), `inspect.py` (discovery + per-file/dataset summaries),
+  `crs.py` (EPSG/WKT, projection copies, coordinate transforms),
+  `nodata.py` (issue detection, set on working copy), `fix_flip.py`
+  (positive N-S pixel size -> north-up copy), `vrt.py` (highest/bilinear VRT
+  with manual -> first-source -> nan NoData), `warp.py` (EPSG:3857 VRT/GTiff),
+  `stats.py` (floor/ceil elevation range, feet->metres), `zoom.py`
+  (resolution/zoom suggestion), `footprint.py` (tile math + WGS84 bounds).
+- [x] Stage 1 `pipeline/prepare_stage.py` + CLI `inspect` / `prepare`
+  (`--json` or human summary; `--epsg`, `--nodata`, `--feet`, `--zoom`,
+  `--name`) + unit tests + integration test on a synthetic two-raster source.
 
 ## Decisions log
 
@@ -87,6 +105,19 @@ Stage 1 — Raster inspection & preparation (headless), see `PLAN.md` Stage 1:
   needs MSVC). Installed `gdal-3.13.3-cp312-cp312-win_amd64.whl` from
   cgohlke/geospatial-wheels release v2026.11.14 into `.venv` instead (same
   source as the system Python's GDAL 3.9.2). All other deps from `.[qet1,lidar,dev]`.
+- **D13 (Stage 1):** `prepare` takes explicit `--source` and `--work`; it
+  writes a fresh `<work>/dem/` (marker file `.heightpipe_work`; a non-empty
+  `dem/` without the marker is refused, never deleted) containing
+  `org_source.vrt`, `source_3857.vrt` and `fixed/` working copies, plus
+  `<work>/dataset.json` with resolved paths, CRS, WGS84 bounds, chosen +
+  suggested zoom, ground resolution, elevation range, fixes and warnings.
+- **D14 (Stage 1):** fixes are only applied on working copies in `dem/fixed/`
+  (source rasters are never mutated); files needing no fix are referenced
+  in place. Missing CRS requires `--epsg` (else `MissingCRSError`); a
+  conflicting `--epsg` raises `GeoError`. Manual `--nodata` is applied to
+  working copies and passed to `BuildVRT`; without it, missing NoData warns
+  and VRT falls back to `nan`. Bounds/zoom come from the warped 3857 VRT
+  (`wgs84Extent`, warped pixel size * cos(center lat) -> `suggest_zoom`).
 
 ## Known gotchas / hints
 
@@ -116,3 +147,16 @@ Stage 1 — Raster inspection & preparation (headless), see `PLAN.md` Stage 1:
   reference material is one level up (`../Heightdata docs official/`,
   `../terra-qet1-implementation/`, `../proprietary/`, `../test_input/`,
   `../test_run/`).
+- GDAL 3.13 raises `RuntimeError` from `SpatialReference.ImportFromWkt` /
+  `ImportFromEPSG` instead of returning an error code — `geo/crs.py` wraps
+  both in try/except. `band.ComputeStatistics(False)` also raises
+  `RuntimeError` for all-NoData bands; `stats.py` treats that as an empty
+  raster (returns `None`).
+- `gdal.Warp(..., dstSRS="EPSG:3857")` output bounds can extend slightly past
+  the source extent (pixel-grid alignment, e.g. 11.905 vs 11.9 lon); this
+  matches the reference (bounds come from the warped raster's wgs84Extent),
+  so tests allow ~0.01 deg tolerance. `GDAL_PAM_ENABLED=NO` avoids .aux.xml
+  sidecars next to sources.
+- Tile-range math takes the max_x / min_y edges as exclusive-ish by stepping
+  one ULP back in tile-index space, so an extent ending exactly on a tile
+  boundary does not include the neighbouring tile.
