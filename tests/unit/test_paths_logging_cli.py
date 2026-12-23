@@ -79,7 +79,7 @@ def test_cli_help_exits_zero(capsys):
 
 
 def test_cli_stub_commands_exit_2(capsys):
-    for name in ("tile", "run", "verify"):
+    for name in ("run", "verify"):
         assert cli.main([name]) == 2
         captured = capsys.readouterr()
         assert "not implemented yet" in captured.err

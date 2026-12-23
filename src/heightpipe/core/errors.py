@@ -25,6 +25,14 @@ class FormatError(HeightPipeError):
     """Tile encode/decode/validation failure."""
 
 
+class TilingError(HeightPipeError):
+    """Tile grid planning or tiling execution failure."""
+
+
+class VerificationError(HeightPipeError):
+    """Output verification could not run or reported a fatal contract problem."""
+
+
 class FormatUnavailableError(FormatError):
     """Optional format dependency (e.g. zstandard for QET1) is not installed."""
 

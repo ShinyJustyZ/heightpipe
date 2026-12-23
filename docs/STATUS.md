@@ -5,12 +5,12 @@
 
 ## Current snapshot
 
-- **Phase:** Stage 0 and Stage 1 complete; Stage 2 next (not started).
-- **Last commit:** `Stage 1: raster inspection and preparation`.
-- **Code state:** Stage 0 core/config/util + Stage 1 `geo/` (gdal_env,
-  inspect, crs, nodata, fix_flip, vrt, warp, stats, zoom, footprint),
-  `pipeline/prepare_stage.py`, real CLI `inspect`/`prepare` (tile/run/verify
-  still stubs). 167 unit + 1 integration test green, ruff clean.
+- **Phase:** Stages 0–2 complete; Stage 3 next (not started).
+- **Last commit:** `Stage 2: formats and tiling core`.
+- **Code state:** Stage 0 core/config/util + Stage 1 `geo/` + Stage 2
+  `formats/` (base, terrarium, qet1, registry), `tiling/` (plan, sampler,
+  writer, state, runner), real CLI `inspect`/`prepare`/`tile` (`run`/`verify`
+  still stubs). Unit + integration tests green, ruff clean.
 
 ## Local environment (verified)
 
@@ -28,22 +28,23 @@
 
 ## Next task (start here)
 
-Stage 2 — Formats & tiling core, see `PLAN.md` Stage 2:
+Stage 3 — Output layout, bounds file, verification, see `PLAN.md` Stage 3:
 
-1. `formats/base.py` (TileFormat protocol), `formats/terrarium.py` (PNG),
-   `formats/qet1.py` (self-contained codec per `docs/REFERENCE.md`),
-   `formats/registry.py` (`get_format`, `qet1_available`).
-2. `tiling/plan.py`, `tiling/sampler.py`, `tiling/writer.py`,
-   `tiling/state.py`, `tiling/runner.py`.
-3. CLI `tile` subcommand (`--format png|qet1`, `--scale`, `--workers`,
-   `--resume`).
-4. Unit + integration tests: round-trips for both formats (NoData, negative
-   elevations, overflow rejection), tile range math, resume, parallel runner
-   on tiny fixture, QET1 cross-check against
-   `../proprietary/qet1_processor/qet1_codec.py` when present.
+1. `pipeline/bounds_out.py`: write `<out>/<Name>/bounds.txt` only after tiling
+   succeeds.
+2. `pipeline/verify_stage.py`: expected vs actual tiles, missing/corrupt
+   tiles, NoData %, per-format decode check, QET1 round-trip max error.
+3. `pipeline/orchestrator.py`: run prepare → tile → verify; emits events.
+4. CLI `run` end-to-end (`--source`, `--out`, `--name`, `--format`, `--zoom`,
+   `--scale`, `--workers`, `--resume`, `--dry-run`) and `verify`.
+5. Layout compatibility check vs `../test_input` expectations; tests for
+   bounds parse, missing/corrupt detection, PNG+QET1 integration.
 
-Note: `prepare` writes `<work>/dem/` (with `.heightpipe_work` marker) and
-`<work>/dataset.json`; the Stage 2/3 CLI will feed the warped VRT into tiling.
+`prepare` writes `<work>/dem/` + `<work>/dataset.json`; CLI `tile` reads that
+prepared work dir (`--work`, `--out`, `--name`, `--format`, `--scale`,
+`--workers`, `--resume`) and writes `<out>/<Name>/<zoom>/<x>/<y>.<ext>` plus
+hidden state at `<out>/<Name>/.heightpipe/tiling_state.json`. `bounds.txt` is
+intentionally left to Stage 3 (`run` / bounds writer).
 
 ## Completed
 
@@ -66,6 +67,18 @@ Note: `prepare` writes `<work>/dem/` (with `.heightpipe_work` marker) and
 - [x] Stage 1 `pipeline/prepare_stage.py` + CLI `inspect` / `prepare`
   (`--json` or human summary; `--epsg`, `--nodata`, `--feet`, `--zoom`,
   `--name`) + unit tests + integration test on a synthetic two-raster source.
+- [x] Stage 2 formats: `formats/base.py` (`TileFormat` Protocol),
+  `formats/terrarium.py`, `formats/qet1.py` (self-contained codec, overflow
+  guard, lazy zstandard), `formats/registry.py` (`get_format`,
+  `qet1_available`).
+- [x] Stage 2 tiling core: `tiling/plan.py`, `sampler.py` (GDAL window reads,
+  clipped partial tiles, mask band), `writer.py` (empty skip, resume validate,
+  overflow outcome), `state.py`, `runner.py` (sequential + ProcessPool, chunks,
+  progress, cancel, hidden state JSON).
+- [x] Stage 2 CLI `tile` (`--work`, `--out`, `--name`, `--format png|qet1`,
+  `--scale`, `--zstd-level`, `--resampling`, `--zoom`, `--workers`,
+  `--resume`, `--json`) + unit/integration tests (round-trips, overflow,
+  reference codec cross-check, plan math, resume, parallel runner).
 
 ## Decisions log
 
@@ -118,6 +131,17 @@ Note: `prepare` writes `<work>/dem/` (with `.heightpipe_work` marker) and
   working copies and passed to `BuildVRT`; without it, missing NoData warns
   and VRT falls back to `nan`. Bounds/zoom come from the warped 3857 VRT
   (`wgs84Extent`, warped pixel size * cos(center lat) -> `suggest_zoom`).
+
+- **D15 (Stage 2):** QET1 NoData bitmask uses `numpy.packbits` default
+  (big-endian bit order), matching `../proprietary/qet1_processor/qet1_codec.py`
+  and the production sample tiles in `../test_run/` (verified against
+  `KuopioDone` PNG alpha); the spec's "LSB-first" wording is inconsistent with
+  that reference. Cross-check test locks this in.
+- **D16 (Stage 2):** `TileFormat.validate(path, settings=None)` returns bool;
+  with settings QET1 also requires matching resolution/scale. Tiling state
+  lives hidden at `<dataset>/.heightpipe/tiling_state.json`; resume validity is
+  always decided by re-validating the actual tile file. Runner rejects mixing
+  `.png` and `.qet1` in one dataset zoom folder.
 
 ## Known gotchas / hints
 

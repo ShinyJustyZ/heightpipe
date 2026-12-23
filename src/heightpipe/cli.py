@@ -7,14 +7,17 @@ import json
 import logging
 import sys
 from collections.abc import Sequence
+from dataclasses import replace
+from pathlib import Path
 
 from heightpipe.core.errors import HeightPipeError
+from heightpipe.core.models import Bounds
 
 EXIT_OK = 0
 EXIT_ERROR = 1
 EXIT_NOT_IMPLEMENTED = 2
 
-STUB_COMMANDS = ("tile", "run", "verify")
+STUB_COMMANDS = ("run", "verify")
 
 
 def _print_json(data: object) -> None:
@@ -90,6 +93,78 @@ def _cmd_prepare(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def _bounds_from_dataset(data: dict) -> Bounds:
+    from heightpipe.core.errors import TilingError
+
+    raw = data.get("bounds")
+    if not isinstance(raw, dict):
+        raise TilingError("dataset.json has no bounds object; rerun prepare")
+    try:
+        return Bounds(
+            float(raw["min_x"]), float(raw["min_z"]), float(raw["max_x"]), float(raw["max_z"])
+        )
+    except (KeyError, TypeError, ValueError) as exc:
+        raise TilingError(f"dataset.json has invalid bounds: {exc}") from exc
+
+
+def _cmd_tile(args: argparse.Namespace) -> int:
+    from heightpipe.config.settings import load as load_settings
+    from heightpipe.core.logging_setup import configure_logging
+    from heightpipe.core.paths import dataset_dir, dataset_json_path, validate_dataset_name
+    from heightpipe.tiling.plan import plan_tiles
+    from heightpipe.tiling.runner import TileJob, run_tiling
+    from heightpipe.util.jsonio import read_json
+
+    configure_logging(level=logging.WARNING, stream=False)
+    work = Path(args.work)
+    data = read_json(dataset_json_path(work))
+    if not isinstance(data, dict):
+        raise HeightPipeError(f"{dataset_json_path(work)} must contain a JSON object")
+    source = data.get("dem_vrt")
+    if not isinstance(source, str) or not Path(source).is_file():
+        raise HeightPipeError(f"prepared DEM VRT is missing ({source!r}); rerun prepare")
+    name = validate_dataset_name(args.name or str(data.get("name") or work.name))
+    base = load_settings()
+    scale = int(args.scale) if args.scale is not None else base.qet1_scale
+    settings = replace(
+        base,
+        output_format=args.format,
+        qet1_scale=scale,
+        zstd_level=int(args.zstd_level) if args.zstd_level is not None else base.zstd_level,
+        resampling=args.resampling or base.resampling,
+        workers=args.workers if args.workers is not None else base.workers,
+    )
+    settings.validate()
+    zoom = int(args.zoom) if args.zoom is not None else int(data.get("zoom", 0))
+    bounds = _bounds_from_dataset(data)
+    plan = plan_tiles(bounds, zoom)
+    out_dataset = dataset_dir(args.out, name)
+    job = TileJob(
+        dataset_dir=out_dataset,
+        source_path=Path(source),
+        plan=plan,
+        format_name=settings.output_format,
+        settings=settings,
+        resume=bool(args.resume),
+        workers=settings.workers,
+    )
+    result = run_tiling(job)
+    if args.json:
+        _print_json(result.to_dict())
+    else:
+        stats = result.stats
+        print(f"dataset: {out_dataset}")
+        print(f"format: {result.format_name} (scale={settings.qet1_scale}) zoom={zoom}")
+        print(
+            f"tiles: total={stats.tiles_total} written={stats.tiles_written} "
+            f"empty={stats.tiles_skipped_empty} existing={stats.tiles_skipped_existing} "
+            f"failed={stats.tiles_failed} bytes={stats.bytes_written}"
+        )
+        for failure in result.failures[:20]:
+            print(f"failed {failure.x}/{failure.y}: {failure.reason}")
+    return EXIT_OK if result.ok else EXIT_ERROR
+
+
 def _not_implemented(name: str):
     """Return a handler that reports a subcommand as not implemented yet."""
 
@@ -125,6 +200,20 @@ def build_parser() -> argparse.ArgumentParser:
     prepare_parser.add_argument("--zoom", type=int, help="target zoom (default: suggested)")
     prepare_parser.add_argument("--json", action="store_true", help="print JSON output")
     prepare_parser.set_defaults(func=_cmd_prepare)
+
+    tile_parser = subparsers.add_parser("tile", help="tile a prepared DEM into tiles")
+    tile_parser.add_argument("--work", required=True, help="prepared work dir (dataset.json)")
+    tile_parser.add_argument("--out", required=True, help="output root directory")
+    tile_parser.add_argument("--name", help="dataset folder name (default: prepared name)")
+    tile_parser.add_argument("--format", choices=["png", "qet1"], default="png")
+    tile_parser.add_argument("--scale", type=int, help="QET1 quantization scale (default 4)")
+    tile_parser.add_argument("--zstd-level", type=int, help="QET1 zstd compression level")
+    tile_parser.add_argument("--resampling", help="resampling algorithm (default near)")
+    tile_parser.add_argument("--zoom", type=int, help="zoom override (default: prepared zoom)")
+    tile_parser.add_argument("--workers", type=int, help="worker process count")
+    tile_parser.add_argument("--resume", action="store_true", help="skip valid existing tiles")
+    tile_parser.add_argument("--json", action="store_true", help="print JSON output")
+    tile_parser.set_defaults(func=_cmd_tile)
 
     for name in STUB_COMMANDS:
         stub = subparsers.add_parser(name, help=f"{name} (not implemented yet)")

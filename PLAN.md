@@ -92,25 +92,25 @@ and tile-range math unit tests; flip/nodata/projection round-trips.
 `tiling/writer.py`, `tiling/state.py`, `tiling/runner.py`, CLI `tile`.
 
 **Deliverables**
-- [ ] `formats/base.py`: `TileFormat` protocol — `ext`, `encode(elev, nodata,
+- [x] `formats/base.py`: `TileFormat` protocol — `ext`, `encode(elev, nodata,
   path, settings)`, `decode(path) -> (elev, nodata_mask)`, `validate(path)`.
-- [ ] `formats/terrarium.py`: Terrarium RGBA PNG encode/decode (default).
-- [ ] `formats/qet1.py`: QET1 encode/decode/header check per `docs/REFERENCE.md`
+- [x] `formats/terrarium.py`: Terrarium RGBA PNG encode/decode (default).
+- [x] `formats/qet1.py`: QET1 encode/decode/header check per `docs/REFERENCE.md`
   (overflow guard; atomic write; scale/level args). Decision D6: self-contained
   implementation from spec; cross-check against the reference codec in tests
   when available.
-- [ ] `formats/registry.py`: `get_format(name)`; `qet1_available()` probe
+- [x] `formats/registry.py`: `get_format(name)`; `qet1_available()` probe
   (`zstandard` import); readable error if unavailable.
-- [ ] `tiling/plan.py`: tile grid from bounds + zoom; empty-range detection.
-- [ ] `tiling/sampler.py`: 256×256 window read from warped source with
+- [x] `tiling/plan.py`: tile grid from bounds + zoom; empty-range detection.
+- [x] `tiling/sampler.py`: 256×256 window read from warped source with
   resampling (`near` default); returns float elevation + nodata mask; empty
   tile detection.
-- [ ] `tiling/writer.py`: skip all-NoData tiles, atomic write via format,
+- [x] `tiling/writer.py`: skip all-NoData tiles, atomic write via format,
   resume validity check, per-tile stats.
-- [ ] `tiling/state.py`: resumable per-dataset state JSON.
-- [ ] `tiling/runner.py`: `ProcessPoolExecutor` runner, progress events,
+- [x] `tiling/state.py`: resumable per-dataset state JSON.
+- [x] `tiling/runner.py`: `ProcessPoolExecutor` runner, progress events,
   cancel, worker count.
-- [ ] CLI `tile` subcommand (`--format png|qet1`, `--scale`, `--workers`,
+- [x] CLI `tile` subcommand (`--format png|qet1`, `--scale`, `--workers`,
   `--resume`).
 
 **Acceptance:** synthetic DEM tiles correctly in both PNG and QET1; PNG
