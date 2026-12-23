@@ -22,7 +22,7 @@ MAGIC = b"QET1"
 VERSION = 1
 FLAG_NODATA = 0x01
 VALID_FLAGS = FLAG_NODATA
-_INSTALL_HINT = "install QET1 support with `uv pip install -e \".[qet1]\"` (needs zstandard)"
+_INSTALL_HINT = 'install QET1 support with `uv pip install -e ".[qet1]"` (needs zstandard)'
 
 
 @dataclass(frozen=True)

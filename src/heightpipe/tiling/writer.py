@@ -71,23 +71,45 @@ def write_tile(
     if resume and path.is_file() and fmt.validate(path, settings):
         size = path.stat().st_size
         return TileOutcome(
-            x=x, y=y, status=STATUS_EXISTING, path=path, bytes_written=size,
-            min_elevation=low, max_elevation=high,
+            x=x,
+            y=y,
+            status=STATUS_EXISTING,
+            path=path,
+            bytes_written=size,
+            min_elevation=low,
+            max_elevation=high,
         )
     try:
         fmt.encode(sample.elev, sample.nodata, path, settings)
     except TileOverflowError as exc:
         return TileOutcome(
-            x=x, y=y, status=STATUS_FAILED, path=path, error_kind="overflow",
-            reason=str(exc), min_elevation=low, max_elevation=high,
+            x=x,
+            y=y,
+            status=STATUS_FAILED,
+            path=path,
+            error_kind="overflow",
+            reason=str(exc),
+            min_elevation=low,
+            max_elevation=high,
         )
     except (FormatError, OSError, ValueError) as exc:
         return TileOutcome(
-            x=x, y=y, status=STATUS_FAILED, path=path, error_kind="error",
-            reason=f"{type(exc).__name__}: {exc}", min_elevation=low, max_elevation=high,
+            x=x,
+            y=y,
+            status=STATUS_FAILED,
+            path=path,
+            error_kind="error",
+            reason=f"{type(exc).__name__}: {exc}",
+            min_elevation=low,
+            max_elevation=high,
         )
     size = path.stat().st_size if path.exists() else 0
     return TileOutcome(
-        x=x, y=y, status=STATUS_WRITTEN, path=path, bytes_written=size,
-        min_elevation=low, max_elevation=high,
+        x=x,
+        y=y,
+        status=STATUS_WRITTEN,
+        path=path,
+        bytes_written=size,
+        min_elevation=low,
+        max_elevation=high,
     )

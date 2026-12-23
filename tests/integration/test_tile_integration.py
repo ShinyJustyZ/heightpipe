@@ -6,6 +6,8 @@ import numpy as np
 import pytest
 
 from heightpipe.config.settings import Settings
+from heightpipe.core.errors import CancelledError
+from heightpipe.core.events import CancelToken
 from heightpipe.formats.registry import get_format
 from heightpipe.geo.footprint import wgs84_bounds_from_raster
 from heightpipe.tiling.plan import plan_tiles
@@ -27,7 +29,10 @@ def _source(make_geotiff, tmp_path):
     data = np.arange(width * height, dtype=np.float32).reshape(height, width) / 40.0 + 100.0
     data[:20, :20] = -9999.0
     path = make_geotiff(
-        tmp_path / "src" / "dem.tif", data, epsg=3857, nodata=-9999.0,
+        tmp_path / "src" / "dem.tif",
+        data,
+        epsg=3857,
+        nodata=-9999.0,
         geotransform=(x0, res, 0.0, y0, 0.0, -res),
     )
     return path
@@ -67,3 +72,31 @@ def test_tile_runner_png_and_qet1_resume_parallel(make_geotiff, tmp_path):
         repaired = run_tiling(TileJob(out, source, plan, name, settings, resume=True, workers=1))
         assert repaired.ok and repaired.stats.tiles_written >= 1
         assert fmt.validate(victim, settings)
+
+
+def test_tile_runner_cancel_and_resume_completes_same_tiles(make_geotiff, tmp_path):
+    source = _source(make_geotiff, tmp_path)
+    plan = plan_tiles(wgs84_bounds_from_raster(source), 13)
+    assert plan.tile_count > 1
+    settings = Settings(output_format="png", workers=1, resolution=256)
+    out = tmp_path / "cancel_out"
+    token = CancelToken()
+    seen = []
+
+    def on_progress(event):
+        seen.append(event)
+        if event.done >= 1:
+            token.cancel()
+
+    job = TileJob(out, source, plan, "png", settings, resume=False, workers=1)
+    with pytest.raises(CancelledError):
+        run_tiling(job, progress=on_progress, cancel_token=token)
+    state = load_state(state_path(out))
+    assert state is not None and state.complete is False
+    partial = sorted(out.rglob("*.png"))
+    assert 1 <= len(partial) < plan.tile_count
+    resumed = run_tiling(TileJob(out, source, plan, "png", settings, resume=True, workers=1))
+    assert resumed.ok and resumed.stats.tiles_written + resumed.stats.tiles_skipped_existing >= 1
+    final_tiles = sorted(out.rglob("*.png"))
+    assert len(final_tiles) >= len(partial)
+    assert load_state(state_path(out)).complete is True

@@ -8,7 +8,7 @@ from heightpipe.formats.base import TileFormat
 from heightpipe.formats.qet1 import Qet1Format
 from heightpipe.formats.terrarium import TerrariumFormat
 
-_INSTALL_HINT = "install QET1 support with `uv pip install -e \".[qet1]\"` (needs zstandard)"
+_INSTALL_HINT = 'install QET1 support with `uv pip install -e ".[qet1]"` (needs zstandard)'
 
 
 def qet1_available() -> bool:

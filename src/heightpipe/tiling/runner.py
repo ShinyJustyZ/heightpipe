@@ -28,6 +28,8 @@ from heightpipe.tiling.writer import (
     write_tile,
 )
 
+# Sequential runs check cancellation before every tile; parallel runs per chunk.
+
 STAGE_NAME = "tile"
 
 
@@ -90,8 +92,14 @@ def _process_chunk(payload: tuple) -> list[TileOutcome]:
                 continue
             outcomes.append(
                 write_tile(
-                    sample, x=x, y=y, dataset_dir=Path(dataset_dir), zoom=zoom,
-                    fmt=fmt, settings=settings, resume=resume,
+                    sample,
+                    x=x,
+                    y=y,
+                    dataset_dir=Path(dataset_dir),
+                    zoom=zoom,
+                    fmt=fmt,
+                    settings=settings,
+                    resume=resume,
                 )
             )
     return outcomes
@@ -187,8 +195,12 @@ def run_tiling(
     state = _new_state(job, total)
     state_file = state_path(job.dataset_dir)
     result = TilingResult(
-        ok=False, dataset_dir=job.dataset_dir, zoom=job.plan.zoom, format_name=job.format_name,
-        stats=stats, state_file=state_file,
+        ok=False,
+        dataset_dir=job.dataset_dir,
+        zoom=job.plan.zoom,
+        format_name=job.format_name,
+        stats=stats,
+        state_file=state_file,
     )
     done = 0
     workers = _resolve_workers(job)
@@ -197,30 +209,49 @@ def run_tiling(
     last_save = time.monotonic()
     try:
         if workers == 1:
-            outcome_iter = (
-                outcome
-                for chunk in chunk_list
-                for outcome in _process_chunk(
-                    (str(job.dataset_dir), str(job.source_path), job.plan.zoom,
-                     job.format_name, settings, job.resume, chunk)
-                )
-            )
-            for outcome in outcome_iter:
-                if cancel_token is not None and cancel_token.is_cancelled:
-                    raise CancelledError("tiling cancelled")
-                _apply_outcome(state, stats, outcome)
-                if outcome.failed:
-                    result.failures.append(outcome)
-                done += 1
-                emit_progress(progress, STAGE_NAME, done, total, f"tile {outcome.x}/{outcome.y}")
-                if time.monotonic() - last_save > 1.0:
-                    save_state(state_file, state)
-                    last_save = time.monotonic()
+            with TileSampler(job.source_path, settings) as sampler:
+                for x, y in tiles:
+                    if cancel_token is not None and cancel_token.is_cancelled:
+                        raise CancelledError("tiling cancelled")
+                    try:
+                        sample = sampler.read_tile(job.plan.zoom, x, y)
+                    except (HeightPipeError, ValueError) as exc:
+                        outcome = TileOutcome(
+                            x=x, y=y, status=STATUS_FAILED, error_kind="read", reason=str(exc)
+                        )
+                    else:
+                        outcome = write_tile(
+                            sample,
+                            x=x,
+                            y=y,
+                            dataset_dir=job.dataset_dir,
+                            zoom=job.plan.zoom,
+                            fmt=fmt,
+                            settings=settings,
+                            resume=job.resume,
+                        )
+                    _apply_outcome(state, stats, outcome)
+                    if outcome.failed:
+                        result.failures.append(outcome)
+                    done += 1
+                    emit_progress(
+                        progress, STAGE_NAME, done, total, f"tile {outcome.x}/{outcome.y}"
+                    )
+                    if time.monotonic() - last_save > 1.0:
+                        save_state(state_file, state)
+                        last_save = time.monotonic()
         else:
             with ProcessPoolExecutor(max_workers=workers) as pool:
                 payloads = [
-                    (str(job.dataset_dir), str(job.source_path), job.plan.zoom,
-                     job.format_name, settings, job.resume, chunk)
+                    (
+                        str(job.dataset_dir),
+                        str(job.source_path),
+                        job.plan.zoom,
+                        job.format_name,
+                        settings,
+                        job.resume,
+                        chunk,
+                    )
                     for chunk in chunk_list
                 ]
                 futures = [pool.submit(_process_chunk, payload) for payload in payloads]

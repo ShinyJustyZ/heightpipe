@@ -93,6 +93,4 @@ def save_state(path: Path | str, state: TileState) -> Path:
 
 def fresh_state(zoom: int, fmt: str, scale: int, resolution: int, total: int = 0) -> TileState:
     """Create a new zeroed state for one run."""
-    return TileState(
-        zoom=zoom, format=fmt, scale=scale, resolution=resolution, tiles_total=total
-    )
+    return TileState(zoom=zoom, format=fmt, scale=scale, resolution=resolution, tiles_total=total)

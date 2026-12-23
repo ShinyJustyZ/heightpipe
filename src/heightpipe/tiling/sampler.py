@@ -81,9 +81,7 @@ class TileSampler:
             raise GeoError(f"warped source {self.source_path} has no band 1")
         self._nodata = self._band.GetNoDataValue()
         self._mask_band = self._band.GetMaskBand()
-        self._mask_all_valid = bool(
-            self._mask_band.GetMaskFlags() & self._gdal.GMF_ALL_VALID
-        )
+        self._mask_all_valid = bool(self._mask_band.GetMaskFlags() & self._gdal.GMF_ALL_VALID)
         self._alg = getattr(self._gdal, _RESAMPLING[settings.resampling])
 
     def close(self) -> None:
@@ -130,8 +128,13 @@ class TileSampler:
         dw, dh = c1 - c0, r1 - r0
         try:
             data = self._band.ReadAsArray(
-                sx0, sy0, sx1 - sx0, sy1 - sy0,
-                buf_xsize=dw, buf_ysize=dh, buf_type=self._gdal.GDT_Float64,
+                sx0,
+                sy0,
+                sx1 - sx0,
+                sy1 - sy0,
+                buf_xsize=dw,
+                buf_ysize=dh,
+                buf_type=self._gdal.GDT_Float64,
                 resample_alg=self._alg,
             )
         except RuntimeError as exc:
@@ -147,15 +150,18 @@ class TileSampler:
         if not self._mask_all_valid:
             try:
                 m = self._mask_band.ReadAsArray(
-                    sx0, sy0, sx1 - sx0, sy1 - sy0,
-                    buf_xsize=dw, buf_ysize=dh, buf_type=self._gdal.GDT_Byte,
+                    sx0,
+                    sy0,
+                    sx1 - sx0,
+                    sy1 - sy0,
+                    buf_xsize=dw,
+                    buf_ysize=dh,
+                    buf_type=self._gdal.GDT_Byte,
                     resample_alg=self._gdal.GRA_NearestNeighbour,
                 )
                 bad |= np.asarray(m) == 0
             except RuntimeError as exc:
-                raise TilingError(
-                    f"failed reading mask for tile ({zoom}/{x}/{y}): {exc}"
-                ) from exc
+                raise TilingError(f"failed reading mask for tile ({zoom}/{x}/{y}): {exc}") from exc
         if np.any(bad):
             data = data.copy()
             data[bad] = np.nan

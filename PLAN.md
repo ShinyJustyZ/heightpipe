@@ -130,14 +130,14 @@ tiny fixture; cross-check QET1 against reference codec if present.
 `pipeline/orchestrator.py`, CLI `run`.
 
 **Deliverables**
-- [ ] `pipeline/bounds_out.py`: write `<out>/<Name>/bounds.txt` (single line,
+- [x] `pipeline/bounds_out.py`: write `<out>/<Name>/bounds.txt` (single line,
   Pterodactyl-compatible, EPSG:4326), only after tiling succeeds.
-- [ ] `pipeline/verify_stage.py`: expected vs actual tile count, missing tiles,
+- [x] `pipeline/verify_stage.py`: expected vs actual tile count, missing tiles,
   NoData %, per-format decode check, QET1 round-trip max error report.
-- [ ] `pipeline/orchestrator.py`: run prepare → tile → verify; emits events.
-- [ ] CLI `run` end-to-end: `--source`, `--out`, `--name`, `--format png|qet1`,
+- [x] `pipeline/orchestrator.py`: run prepare → tile → verify; emits events.
+- [x] CLI `run` end-to-end: `--source`, `--out`, `--name`, `--format png|qet1`,
   `--zoom`, `--scale`, `--workers`, `--resume`, `--dry-run`.
-- [ ] Layout compatibility check against `../test_input` expectations (folder
+- [x] Layout compatibility check against `../test_input` expectations (folder
   with bounds txt + numeric zoom dir + `x/y.<ext>`).
 
 **Acceptance:** CLI `run` on a synthetic source produces a dataset folder

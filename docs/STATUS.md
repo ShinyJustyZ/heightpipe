@@ -5,12 +5,12 @@
 
 ## Current snapshot
 
-- **Phase:** Stages 0–2 complete; Stage 3 next (not started).
-- **Last commit:** `Stage 2: formats and tiling core`.
+- **Phase:** Stages 0–3 complete; Stage 4 next (not started).
+- **Last commit:** `Stage 3: output layout, bounds file, verification`.
 - **Code state:** Stage 0 core/config/util + Stage 1 `geo/` + Stage 2
-  `formats/` (base, terrarium, qet1, registry), `tiling/` (plan, sampler,
-  writer, state, runner), real CLI `inspect`/`prepare`/`tile` (`run`/`verify`
-  still stubs). Unit + integration tests green, ruff clean.
+  `formats/` + `tiling/` + Stage 3 `pipeline/` (bounds_out, verify_stage,
+  orchestrator), full CLI `inspect`/`prepare`/`tile`/`run`/`verify` (handlers
+  in `cli_commands.py`). 198 tests green, ruff check + format clean.
 
 ## Local environment (verified)
 
@@ -28,23 +28,24 @@
 
 ## Next task (start here)
 
-Stage 3 — Output layout, bounds file, verification, see `PLAN.md` Stage 3:
+Stage 4 — LiDAR preparation (classified-first), see `PLAN.md` Stage 4:
 
-1. `pipeline/bounds_out.py`: write `<out>/<Name>/bounds.txt` only after tiling
-   succeeds.
-2. `pipeline/verify_stage.py`: expected vs actual tiles, missing/corrupt
-   tiles, NoData %, per-format decode check, QET1 round-trip max error.
-3. `pipeline/orchestrator.py`: run prepare → tile → verify; emits events.
-4. CLI `run` end-to-end (`--source`, `--out`, `--name`, `--format`, `--zoom`,
-   `--scale`, `--workers`, `--resume`, `--dry-run`) and `verify`.
-5. Layout compatibility check vs `../test_input` expectations; tests for
-   bounds parse, missing/corrupt detection, PNG+QET1 integration.
+1. `lidar/discover.py`, `classification.py`, `rasterize.py`, `cloudcompare.py`,
+   `pdal_ground.py`, `tuning.py`.
+2. Classified LAS/LAZ -> DEM via `laspy`; optional external engines with
+   graceful "not installed" errors.
+3. Unit/integration tests with synthetic LAS fixtures; no subprocess/network
+   in unit tests.
 
-`prepare` writes `<work>/dem/` + `<work>/dataset.json`; CLI `tile` reads that
-prepared work dir (`--work`, `--out`, `--name`, `--format`, `--scale`,
-`--workers`, `--resume`) and writes `<out>/<Name>/<zoom>/<x>/<y>.<ext>` plus
-hidden state at `<out>/<Name>/.heightpipe/tiling_state.json`. `bounds.txt` is
-intentionally left to Stage 3 (`run` / bounds writer).
+Working CLI now:
+- `prepare --source DIR --work DIR [--name N --epsg E --nodata V --feet --zoom Z]`
+- `tile --work WORK --out ROOT [--name N --format png|qet1 --scale 4
+  --workers W --resume --zoom Z]` (writes bounds.txt after successful tiling)
+- `run --source DIR --out ROOT [--work DIR --name N --format png|qet1
+  --zoom Z --scale 4 --workers W --resume --dry-run --json]` (prepare -> tile
+  -> bounds.txt -> verify; default work is `<out>/.heightpipe/<name>`)
+- `verify --dataset DATASET_DIR [--format png|qet1 --zoom Z --scale 4
+  --source warped.vrt --json]`
 
 ## Completed
 
@@ -79,6 +80,15 @@ intentionally left to Stage 3 (`run` / bounds writer).
   `--scale`, `--zstd-level`, `--resampling`, `--zoom`, `--workers`,
   `--resume`, `--json`) + unit/integration tests (round-trips, overflow,
   reference codec cross-check, plan math, resume, parallel runner).
+- [x] Stage 3 `pipeline/bounds_out.py` (atomic single-line bounds.txt +
+  BOM/newline-tolerant parser), `pipeline/verify_stage.py` (bounds, layout,
+  expected/actual/missing/unexpected, corrupt decode, NoData %, source
+  round-trip max error, QET1 scale check), `pipeline/orchestrator.py`
+  (prepare -> tile -> bounds -> verify with progress; bounds only on success).
+- [x] Stage 3 CLI `run` and `verify` + CLI split (`cli.py` parser/entry,
+  `cli_commands.py` handlers); end-to-end integration tests for PNG and QET1,
+  mock processor discovery, dry-run, failed tiling writes no bounds, CLI
+  prepare/tile/resume/verify. `heights.json` never read or written.
 
 ## Decisions log
 
@@ -142,6 +152,17 @@ intentionally left to Stage 3 (`run` / bounds writer).
   lives hidden at `<dataset>/.heightpipe/tiling_state.json`; resume validity is
   always decided by re-validating the actual tile file. Runner rejects mixing
   `.png` and `.qet1` in one dataset zoom folder.
+
+- **D17 (Stage 3):** `run` default work dir is `<out>/.heightpipe/<name>`
+  (hidden; overridable with `--work`). `dry-run` still prepares the DEM into
+  that work dir but writes no dataset folder, tiles, or bounds. Tiling failure
+  (e.g. QET1 overflow) leaves no `bounds.txt` and orchestrator returns
+  `ok=False`. `verify` with `--source` reports max error vs the warped VRT;
+  without `--source` it still checks layout, bounds, decode, NoData % and QET1
+  quantization grid. `verify` flags QET1 scale mismatch as corrupt.
+- **D18 (Stage 3):** CLI `tile` also writes `bounds.txt` on successful tiling
+  (same atomic writer) so intermediate prepare+tile use still satisfies the
+  output layout contract.
 
 ## Known gotchas / hints
 

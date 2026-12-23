@@ -1,0 +1,60 @@
+"""Verification stage tests: clean, missing, corrupt, bounds mismatch, NoData %."""
+
+import importlib.util
+
+import numpy as np
+import pytest
+
+from heightpipe.config.settings import Settings
+from heightpipe.core.models import Bounds, TileRange
+from heightpipe.formats.registry import get_format
+from heightpipe.pipeline.bounds_out import write_bounds
+from heightpipe.pipeline.verify_stage import verify_dataset
+from heightpipe.tiling.plan import TilePlan
+
+ZSTD = importlib.util.find_spec("zstandard") is not None
+
+
+def _make_dataset(tmp_path, name, settings):
+    bounds = Bounds(11.8, 57.7, 12.0, 57.8)
+    plan = TilePlan(zoom=1, bounds=bounds, tile_range=TileRange(1, 0, 1, 0, 0))
+    out = tmp_path / name
+    write_bounds(out, bounds)
+    fmt = get_format(name)
+    elev = np.full((settings.resolution, settings.resolution), 12.5)
+    nodata = np.zeros(elev.shape, dtype=bool)
+    nodata[: settings.resolution // 2, :] = True
+    for x in (0, 1):
+        fmt.encode(elev, nodata, out / "1" / str(x) / f"0{fmt.ext}", settings)
+    return out, plan, fmt
+
+
+@pytest.mark.parametrize("name", ["png", "qet1"])
+def test_verify_clean_dataset_reports_ok_and_nodata(tmp_path, name):
+    if name == "qet1" and not ZSTD:
+        pytest.skip("zstandard not installed")
+    settings = Settings(output_format=name, resolution=16, qet1_scale=4)
+    out, plan, fmt = _make_dataset(tmp_path, name, settings)
+    report = verify_dataset(out, plan, name, settings)
+    assert report.ok, report.issues
+    assert report.expected_tiles == report.actual_tiles == 2
+    assert report.bounds_ok and report.missing == [] and report.corrupt == []
+    assert report.nodata_fraction == pytest.approx(0.5)
+    if name == "qet1":
+        assert report.qet1_error_limit == pytest.approx(0.25) and report.qet1_max_error == 0.0
+
+
+def test_verify_catches_missing_corrupt_and_bounds_mismatch(tmp_path):
+    settings = Settings(output_format="png", resolution=16)
+    out, plan, fmt = _make_dataset(tmp_path, "png", settings)
+    (out / "1" / "0" / "0.png").write_bytes(b"not a png")
+    (out / "1" / "1" / "0.png").unlink()
+    report = verify_dataset(out, plan, "png", settings)
+    assert not report.ok
+    assert len(report.corrupt) == 1 and len(report.missing) == 1
+    assert any("missing" in issue for issue in report.issues)
+    assert any("corrupt" in issue for issue in report.issues)
+    write_bounds(out, Bounds(0.0, 0.0, 1.0, 1.0))
+    report2 = verify_dataset(out, plan, "png", settings)
+    assert not report2.bounds_ok
+    assert any("bounds.txt" in issue for issue in report2.issues)

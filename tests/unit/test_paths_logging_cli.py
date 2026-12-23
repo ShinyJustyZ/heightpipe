@@ -46,10 +46,11 @@ def test_configure_logging_with_sink_and_reconfigure():
     assert any("hello sink" in line for line in messages)
     assert logger.level == logging.DEBUG
     assert logger.propagate is False
-    owned_before = list(logger.handlers)
+    owned_before = [h for h in logger.handlers if getattr(h, "_heightpipe_owned", False)]
+    assert owned_before
     configure_logging(level=logging.WARNING, stream=False)
-    assert logger.handlers == []
     assert all(h not in logger.handlers for h in owned_before)
+    assert not any(getattr(h, "_heightpipe_owned", False) for h in logger.handlers)
 
 
 def test_configure_logging_sink_failure_is_swallowed():
@@ -78,11 +79,13 @@ def test_cli_help_exits_zero(capsys):
     assert "prepare" in out
 
 
-def test_cli_stub_commands_exit_2(capsys):
-    for name in ("run", "verify"):
-        assert cli.main([name]) == 2
-        captured = capsys.readouterr()
-        assert "not implemented yet" in captured.err
+def test_cli_help_lists_all_subcommands(capsys):
+    with pytest.raises(SystemExit) as excinfo:
+        cli.main(["--help"])
+    assert excinfo.value.code == 0
+    out = capsys.readouterr().out
+    for name in ("inspect", "prepare", "tile", "run", "verify"):
+        assert name in out
 
 
 def test_cli_no_command_prints_help(capsys):
