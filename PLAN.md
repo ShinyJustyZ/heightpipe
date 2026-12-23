@@ -5,6 +5,11 @@
 > modules, add tests, run `pytest`, commit `Stage N: <summary>`, then tick the
 > box here and update `docs/STATUS.md`. Do not start the next stage until the
 > current stage's acceptance criteria pass.
+>
+> **Ask the user** whenever unsure (requirements, UX, output contract,
+> destructive actions, environment problems) and **always ask for GUI feedback
+> before marking a GUI task done** (Stages 5–7). Details: `AGENTS.md` →
+> "Asking the user & checkpoints". GUI acceptance requires user sign-off.
 
 Build order is strict: every stage ends with runnable code, tests, and a
 commit. No stage depends on code from a later stage. GUI work starts only
@@ -191,7 +196,9 @@ argument construction (no subprocess); missing-binary handling.
   QET1 scale + zstd level, workers.
 
 **Acceptance:** GUI runs end-to-end on the synthetic fixture in both formats;
-UI stays responsive; cancel stops workers; errors are readable dialogs.
+UI stays responsive; cancel stops workers; errors are readable dialogs;
+**user has reviewed the pages/dialogs and their feedback is addressed**
+(launch instructions + checklist given to the user).
 
 **Tests:** non-GUI tests for worker bridge payloads; manual smoke checklist in
 `docs/gui-smoke.md`.
@@ -215,7 +222,8 @@ UI stays responsive; cancel stops workers; errors are readable dialogs.
 - [ ] `gui/pages/preview_page.py`: sample tiles, profile, bounds overlay.
 
 **Acceptance:** preview works for both formats and matches the source DEM
-visually; void tiles highlighted; overflow tiles flagged with min/max.
+visually; void tiles highlighted; overflow tiles flagged with min/max;
+**user has reviewed the preview/map views and their feedback is addressed**.
 
 **Tests:** hillshade/colormap pure functions; QET1 vs PNG decode consistency;
 profile interpolation.
@@ -237,7 +245,8 @@ profile interpolation.
 
 **Acceptance:** classified LAS flows through GUI from LAS to tiles + bounds
 with preview; unclassified tuning panel shows visible improvement and persists
-params.
+params; **user has reviewed the verify and LiDAR tuning pages and their
+feedback is addressed**.
 
 **Tests:** tuning job API with fake backend; params serialization; controller
 logic separated from widgets and tested.

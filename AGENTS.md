@@ -1,8 +1,9 @@
 # AGENTS.md — HeightPipe
 
-Read this first. Then `docs/STATUS.md` (what is done + the next task) and
-`docs/REFERENCE.md` (formulas, formats, reference code). `PLAN.md` is the full
-staged build plan with checkboxes.
+Read this first. Then `docs/STATUS.md` (what is done + the next task),
+`docs/REFERENCE.md` (formulas, formats, reference code) and `docs/STYLE.md`
+(file style, coding conventions, testing). `PLAN.md` is the full staged build
+plan with checkboxes.
 
 ## TL;DR for a fresh agent
 
@@ -65,6 +66,7 @@ heightpipe/
   AGENTS.md  PLAN.md  README.md  pyproject.toml  .gitignore
   docs/STATUS.md       # live: done / next task / decisions / gotchas
   docs/REFERENCE.md    # condensed formulas, formats, reference code map
+  docs/STYLE.md        # file style, coding conventions, testing, git rules
   src/heightpipe/
     __main__.py        # GUI entry (Stage 5)
     cli.py             # headless CLI (Stage 0 stub, grows each stage)
@@ -83,17 +85,39 @@ heightpipe/
     integration/       # end-to-end on tiny synthetic rasters
 ```
 
-## Module rules
+## Style & coding conventions (full rules: `docs/STYLE.md`)
 
-- **Aim for ~200 lines per `.py` file; hard ceiling ~300.** Split by
-  responsibility when a file grows. One responsibility per module.
-- Type hints on public functions; dataclasses for data crossing layers.
-- Pure functions where possible; isolate side effects (file IO, subprocess) in
-  small wrappers.
-- `pathlib.Path` everywhere; no hard-coded user paths or machine paths.
-- Raise specific exceptions from `core/errors.py`; never `except: pass`.
-- Log through `core/logging_setup.py`; the GUI log pane mirrors the same records.
-- Imports: core layers must stay importable without PySide6 installed.
+**File style (non-GUI):** UTF-8/LF, 4-space indent, line length ≤ 100,
+double quotes, `snake_case.py` names, module docstring (1–3 lines), type hints
+on public functions, imports sorted stdlib → third-party → first-party, no
+wildcard imports, no `print` in core packages, no machine-specific paths, no
+commented-out code. **Aim for ~200 lines per `.py` file; hard ceiling ~300.**
+One module = one responsibility; no `utils.py` dumping grounds.
+
+**Coding conventions:**
+- Layering (no cycles): `core`/`util`/`config` → `formats`/`geo`/`lidar`/
+  `preview` → `tiling`/`pipeline` → `cli`/`gui`. `gui/` imports only
+  `pipeline`/`core`/`config`/`preview` (plus `formats` for display).
+- Dataclasses for data crossing layers; enums for closed choices; `Protocol`
+  for swappable interfaces; pass settings/paths/callbacks explicitly (no
+  globals or singletons).
+- Pure functions where possible; isolate file IO/subprocess/GDAL in small
+  wrappers. Never mutate caller inputs or the user's source files.
+- `pathlib.Path` everywhere; no hard-coded paths.
+- Optional deps (`zstandard`, `laspy`, `PySide6`) are imported lazily only in
+  the module that needs them; raise `FormatUnavailableError`/`LidarError` with
+  an install hint when missing.
+- Raise specific exceptions from `core/errors.py`; never bare `except` or
+  `except: pass`; chain with `raise ... from exc`. Error messages say what
+  failed, which path, and what to do next.
+- Log via `logging.getLogger(__name__)` (no `print` in core); `%`-style args.
+- All file writes go through `util/atomic.py` (temp file in the destination
+  dir + `os.replace`); JSON reads use `utf-8-sig` tolerance (`util/jsonio.py`).
+- Tests mirror the source tree (`tests/unit/test_<module>.py`), use
+  `tmp_path` + synthetic fixtures (never commit binary data), skip-mark
+  optional deps/binaries, no network/subprocess/GUI loop in unit tests.
+- Run `python -m pytest -q` and `ruff check src tests` before committing
+  (once ruff is installed); `ruff format src tests` if available.
 
 ## Environment & dependencies
 
@@ -145,8 +169,49 @@ heightpipe/
 - `../test_run/` — example processed output (`.qet1`, `heights.json`,
   `processor.log`); use only to understand the contract.
 
+## Asking the user & checkpoints (important)
+
+You are not expected to guess. **Ask the user whenever you are unsure**, and
+**always ask the user for feedback on GUI work**.
+
+**When to ask** (use the `question` tool if available; otherwise a short
+numbered list in chat — give options plus your recommended default, keep it
+concise):
+- Requirements are ambiguous or two reasonable interpretations exist.
+- A decision is user-visible or changes the output contract (zoom defaults,
+  output naming, format defaults, CLI flags, validation behavior).
+- An action could overwrite, delete or move user files or data.
+- You hit an environment problem you cannot fix yourself (GDAL install,
+  missing external binary) and need the user to act.
+- The work would change scope beyond the current task/stage.
+
+**When NOT to ask:** anything you can verify from the repo, docs, reference
+files or tests — read first. For small implementation details, pick the
+sensible default, proceed, and record it in `docs/STATUS.md` "Decisions".
+
+**GUI feedback (Stages 5–7 and any user-visible UI change):**
+- After finishing a GUI page/dialog/widget, **stop and ask the user to review
+  it** before marking the task done. Tell them how to launch it, what to click,
+  and give a short checklist: layout, wording, workflow order, defaults, error
+  messages, look & feel.
+- Ask explicitly: "Please try it and tell me what you'd change — layout,
+  wording, behavior, anything confusing."
+- Apply the feedback (or record the agreed decision), re-test, then tick the
+  box. GUI tasks are only "done" after user sign-off; note the feedback in
+  `docs/STATUS.md`.
+- For non-GUI stages, offer a quick checkpoint when user-visible behavior
+  lands (CLI output, output folder layout, bounds file, tile preview).
+
+**End-of-session handoff (always):**
+1. Report what was done, what was verified (test output), and what was NOT
+   verified or left open.
+2. List open questions/decisions for the user.
+3. Commit, tick `PLAN.md` boxes, and update `docs/STATUS.md` (done / next /
+   decisions / gotchas) so the next session can start from it alone.
+
 ## Workflow & definition of done
 
+0. If anything about the task is ambiguous, ask the user first (see above).
 1. Open `docs/STATUS.md`; pick the "Next task" (or the next unchecked box in
    `PLAN.md`).
 2. Build **one stage at a time**; do not start a later stage before the
@@ -166,6 +231,7 @@ heightpipe/
 python -m pytest -q              # tests
 python -m heightpipe.cli --help  # headless CLI (stub exists after Stage 0)
 python -m heightpipe             # GUI (after Stage 5)
-ruff check src tests             # lint (after ruff is configured)
+ruff check src tests             # lint (config in pyproject.toml)
+ruff format src tests            # format (if ruff is installed)
 git log --oneline                # history; one commit per stage/task
 ```

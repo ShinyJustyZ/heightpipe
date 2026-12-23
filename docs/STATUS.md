@@ -76,6 +76,13 @@ Then proceed to Stage 1 in `PLAN.md`.
   in `formats/qet1.py` (self-contained, no imports from outside the repo) and
   cross-check against `../proprietary/qet1_processor/qet1_codec.py` in tests
   when that file is available (skip the cross-check test if it is not).
+- **D7 (style):** ruff (config in `pyproject.toml`: py311, line length 100,
+  rules `E,F,W,I,UP,B,SIM`) + `.editorconfig`; full conventions in
+  `docs/STYLE.md`. `dev` extra = pytest + ruff.
+- **D8 (process):** agents must ask the user when unsure and must request
+  user review/feedback for every GUI page/dialog/widget before marking it done
+  (see `AGENTS.md` → "Asking the user & checkpoints"). Record feedback and
+  agreed decisions in this file.
 
 ## Known gotchas / hints
 

@@ -28,14 +28,16 @@ code yet.
 | [`docs/STATUS.md`](docs/STATUS.md) | Live snapshot: what's done, the next task, decisions, gotchas |
 | [`PLAN.md`](PLAN.md) | Full staged build plan with checkboxes and acceptance criteria |
 | [`docs/REFERENCE.md`](docs/REFERENCE.md) | Condensed formulas, formats, reference script map |
+| [`docs/STYLE.md`](docs/STYLE.md) | File style, coding conventions, testing, git rules |
 
 ## Environment (planned)
 
 ```bash
 conda create -n heightpipe -c conda-forge python=3.11 gdal numpy pillow pytest
 conda activate heightpipe
-pip install -e ".[qet1,gui,lidar]"
+pip install -e ".[qet1,gui,lidar,dev]"
 python -m pytest -q
+ruff check src tests
 ```
 
 GDAL Python bindings (`osgeo`) come from the conda/OSGeo4W environment, not
