@@ -150,6 +150,33 @@ One module = one responsibility; no `utils.py` dumping grounds.
 - Windows: set `$env:PYTHONIOENCODING='utf-8'` for CLI tools that print
   non-ASCII output.
 
+### Local machine (verified Dec 2026)
+
+- **OS:** Windows, PowerShell. Repo: `C:\Users\stopi\Desktop\qet1\heightpipe`;
+  reference material is one level up in `C:\Users\stopi\Desktop\qet1\`.
+- **Have:** Git 2.45 (`git` on PATH, commits work), uv 0.10.7 (`uv` on PATH,
+  `C:\Users\stopi\.local\bin\uv.exe`), ruff 0.17, pytest 9.1, requests.
+- **uv-managed Pythons already downloaded:** 3.12.12 (use this), 3.13.12,
+  3.14.0. System Python is 3.10.6 — **too old for `pyproject.toml`
+  (`>=3.11`), do not use it**.
+- **Verified wheel resolution (uv dry-run, Windows):** for Python 3.12/3.13/
+  3.14 `gdal==3.13.4`, `PySide6==6.12.1`, `laspy==2.7.0`, `zstandard`,
+  `numpy`, `Pillow` all resolve/install from PyPI. No conda needed.
+- **Not installed / not needed:** conda/mamba, QGIS, CloudCompare, PDAL,
+  PySide6/laspy in the system Python (they go into the project `.venv`).
+  CloudCompare/PDAL are optional and only for *unclassified* LiDAR.
+- **First-time setup (user runs once in repo root):**
+
+  ```powershell
+  uv venv --python 3.12
+  uv pip install -e ".[qet1,gui,lidar,dev]" gdal
+  uv run pytest -q
+  ```
+
+  After that agents run everything through `uv run ...` (e.g.
+  `uv run python -m pytest -q`, `uv run python -m heightpipe.cli --help`,
+  `uv run ruff check src tests`). `.venv/` is git-ignored.
+
 ## Format quick reference (details in `docs/REFERENCE.md`)
 
 - **Terrarium PNG encode:** `v = (elev + 32768) * 256`;

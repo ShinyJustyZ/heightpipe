@@ -10,6 +10,18 @@
 - **Code state:** repo skeleton only (`src/heightpipe/*/__init__.py` are empty,
   `cli.py` / `__main__.py` do not exist yet). No tests yet.
 
+## Local environment (verified)
+
+- Windows + PowerShell; repo at `C:\Users\stopi\Desktop\qet1\heightpipe`.
+- Available: Git 2.45, uv 0.10.7, uv-managed Python 3.12.12 / 3.13.12 / 3.14.0,
+  ruff 0.17, pytest 9.1. System Python 3.10.6 is too old — do not use.
+- Verified via uv dry-run on Windows: Python 3.12 resolves `gdal==3.13.4`,
+  `PySide6==6.12.1`, `laspy==2.7.0`, `zstandard`, `numpy`, `Pillow` from PyPI.
+- Setup (once): `uv venv --python 3.12` then
+  `uv pip install -e ".[qet1,gui,lidar,dev]" gdal`; run all commands via
+  `uv run ...`.
+- Not installed / not needed: conda, QGIS, CloudCompare, PDAL.
+
 ## Next task (start here)
 
 Implement Stage 0 code, in this order:
