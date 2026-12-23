@@ -22,23 +22,23 @@ after the headless core is proven on real data.
 **Deliverables**
 - [x] Repo layout (`src/heightpipe/...`, `tests/...`), `pyproject.toml`,
   `.gitignore`, `README.md`, `AGENTS.md`, `PLAN.md`, `docs/`.
-- [ ] `core/models.py`: `OutputFormat` (`PNG="png"`, `QET1="qet1"`), `Bounds`
+- [x] `core/models.py`: `OutputFormat` (`PNG="png"`, `QET1="qet1"`), `Bounds`
   (WGS84 + `format_bounds_txt()` + validation), `TileRange` (with
   `tile_count`), `DatasetSpec`, `TileStats`, `StageResult`, `ProgressEvent`.
-- [ ] `core/errors.py`: `HeightPipeError` + specific subclasses.
-- [ ] `core/events.py`: `ProgressEvent`, `CancelToken`, progress callback type.
-- [ ] `core/logging_setup.py`: logger config + optional GUI sink callback.
-- [ ] `core/paths.py`: dataset/tile/bounds path helpers.
-- [ ] `config/settings.py`: typed settings — `output_format="png"` default,
+- [x] `core/errors.py`: `HeightPipeError` + specific subclasses.
+- [x] `core/events.py`: `ProgressEvent`, `CancelToken`, progress callback type.
+- [x] `core/logging_setup.py`: logger config + optional GUI sink callback.
+- [x] `core/paths.py`: dataset/tile/bounds path helpers.
+- [x] `config/settings.py`: typed settings — `output_format="png"` default,
   `qet1_scale=4`, `zstd_level=3`, `resampling="near"`, `resolution=256`,
   `workers=None`; load/save JSON in per-user config dir.
-- [ ] `config/defaults.py`: constants (`HALF_CIRCUMFERENCE`, defaults).
-- [ ] `util/atomic.py`: temp-file + `os.replace` text/bytes writers.
-- [ ] `util/humanize.py`: bytes/duration/ETA formatting.
-- [ ] `util/jsonio.py`: `read_json` (BOM-tolerant `utf-8-sig`), atomic write.
-- [ ] `cli.py`: argparse `--help` + subcommand stubs (exit 2, "not implemented").
-- [ ] `__main__.py`: calls `cli.main()` until Stage 5.
-- [ ] Tests: `tests/unit/test_models.py`, `test_settings.py`, `test_atomic.py`,
+- [x] `config/defaults.py`: constants (`HALF_CIRCUMFERENCE`, defaults).
+- [x] `util/atomic.py`: temp-file + `os.replace` text/bytes writers.
+- [x] `util/humanize.py`: bytes/duration/ETA formatting.
+- [x] `util/jsonio.py`: `read_json` (BOM-tolerant `utf-8-sig`), atomic write.
+- [x] `cli.py`: argparse `--help` + subcommand stubs (exit 2, "not implemented").
+- [x] `__main__.py`: calls `cli.main()` until Stage 5.
+- [x] Tests: `tests/unit/test_models.py`, `test_settings.py`, `test_atomic.py`,
   `test_events.py`, `test_bounds_format.py`.
 
 **Acceptance:** `python -m pytest -q` passes; `python -m heightpipe.cli --help`

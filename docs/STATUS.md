@@ -5,10 +5,12 @@
 
 ## Current snapshot
 
-- **Phase:** Stage 0 (scaffold done, implementation not started).
-- **Last commit:** `Stage 0 scaffold: project plan, agent guidelines, package layout`.
-- **Code state:** repo skeleton only (`src/heightpipe/*/__init__.py` are empty,
-  `cli.py` / `__main__.py` do not exist yet). No tests yet.
+- **Phase:** Stage 0 complete; Stage 1 next (not started).
+- **Last commit:** `Stage 0: foundations`.
+- **Code state:** `core/` (models, errors, events, logging_setup, paths),
+  `config/` (defaults, settings), `util/` (atomic, jsonio, humanize),
+  `cli.py` + `__main__.py` (inspect/prepare stubs, tile/run/verify stubs).
+  74 unit tests green, ruff clean.
 
 ## Local environment (verified)
 
@@ -24,51 +26,28 @@
 
 ## Next task (start here)
 
-Implement Stage 0 code, in this order:
+Stage 1 — Raster inspection & preparation (headless), see `PLAN.md` Stage 1:
 
-1. `core/models.py` — `OutputFormat` enum (`PNG="png"`, `QET1="qet1"`),
-   `Bounds(min_x, min_z, max_x, max_z)` (WGS84, with `format_bounds_txt()` and
-   validation), `TileRange(zoom, min_x, max_x, min_y, max_y)` with
-   `tile_count`, `DatasetSpec`, `TileStats`, `StageResult`, `ProgressEvent`.
-2. `core/errors.py` — `HeightPipeError` base + subclasses (`ConfigError`,
-   `GeoError`, `MissingCRSError`, `NoDataError`, `FormatError`,
-   `FormatUnavailableError`, `TileOverflowError`, `LidarError`,
-   `ExternalToolError`, `CancelledError`).
-3. `core/events.py` — `ProgressEvent(stage, done, total, message)`,
-   `CancelToken` (thread-safe `cancel()`, `is_cancelled`), callback type alias.
-4. `core/logging_setup.py` — root logger config + optional sink callback for GUI.
-5. `core/paths.py` — dataset output path helpers matching the output layout.
-6. `config/settings.py` — typed `Settings` with defaults: `output_format="png"`,
-   `qet1_scale=4`, `zstd_level=3`, `resampling="near"`, `workers=None`
-   (=cpu count), `resolution=256`; `load(path=None)` / `save(path, settings)`
-   using JSON (or TOML via stdlib `tomllib` read-only; JSON is simplest for
-   write) in a per-user config dir; unknown keys tolerated or rejected clearly.
-7. `config/defaults.py` — constants (default scale, levels, constants like
-   `EARTH_HALF_CIRCUMFERENCE = 20037508.3427892439067364`).
-8. `util/atomic.py` — `atomic_write_bytes(path, data)` / `atomic_write_text`
-   (temp file in same dir, flush, `os.replace`, cleanup on error).
-9. `util/humanize.py` — bytes, duration/ETA formatting.
-10. `util/jsonio.py` — `read_json` (UTF-8 with BOM tolerance via `utf-8-sig`),
-    `write_json_atomic`.
-11. `formats/registry.py` capability probe helper is NOT Stage 0; only add a
-    tiny `config/settings.py` helper `qet1_available()` if useful (optional).
-12. `cli.py` — `argparse` with `--help`, subcommand stubs printing
-    "not implemented yet" (exit code 2), and `__main__.py` that calls `cli`
-    for now (GUI comes in Stage 5).
-13. Tests: `tests/unit/test_models.py`, `test_settings.py`,
-    `test_atomic.py`, `test_events.py`, `test_bounds_format.py`.
-
-Definition of done: `python -m pytest -q` green, `python -m heightpipe.cli --help`
-works, no Qt imports anywhere in `src/heightpipe` (except `gui/`), commit
-`Stage 0: foundations`.
-
-Then proceed to Stage 1 in `PLAN.md`.
+1. `geo/gdal_env.py`, `geo/inspect.py`, `geo/crs.py`, `geo/nodata.py`,
+   `geo/fix_flip.py`, `geo/vrt.py`, `geo/warp.py`, `geo/stats.py`,
+   `geo/zoom.py`, `geo/footprint.py`.
+2. `pipeline/prepare_stage.py` — runs the above on a source folder into a
+   clean `dem/` working set + `dataset.json`.
+3. CLI `inspect` and `prepare` subcommands (JSON output + human summary).
+4. Unit tests (zoom / tile-range math, synthetic GDAL raster round-trips) +
+   integration test on a synthetic GeoTIFF (flipped/NoData/missing-CRS cases
+   handled on copies; no source file mutated).
 
 ## Completed
 
-- [x] Create repo `heightpipe/`, `git init -b main`, `.gitignore`,
-  `pyproject.toml`, `README.md`, `AGENTS.md`, `PLAN.md`, `docs/`, package
-  skeleton with `__init__.py` files, initial commit.
+- [x] Stage 0 scaffold: repo layout, `pyproject.toml`, `.gitignore`,
+  `README.md`, `AGENTS.md`, `PLAN.md`, `docs/`, package skeleton.
+- [x] Stage 0 foundations: `core/models.py` (OutputFormat, Bounds, TileRange,
+  DatasetSpec, TileStats, StageResult, ProgressEvent), `core/errors.py`,
+  `core/events.py` (CancelToken, emit_progress), `core/logging_setup.py`,
+  `core/paths.py`, `config/defaults.py`, `config/settings.py`,
+  `util/atomic.py`, `util/jsonio.py`, `util/humanize.py`, `cli.py` +
+  `__main__.py` stubs, unit tests.
 
 ## Decisions log
 
@@ -95,6 +74,19 @@ Then proceed to Stage 1 in `PLAN.md`.
   user review/feedback for every GUI page/dialog/widget before marking it done
   (see `AGENTS.md` → "Asking the user & checkpoints"). Record feedback and
   agreed decisions in this file.
+- **D9 (Stage 0):** `ProgressEvent` is defined once in `core/models.py`
+  (frozen dataclass with `fraction`) and re-exported from `core/events.py`
+  together with `CancelToken`, `ProgressCallback`, `emit_progress`.
+- **D10 (Stage 0):** settings JSON tolerates unknown keys (logged warning) and
+  fills missing keys with defaults; invalid types/values raise `ConfigError`.
+  Config dir is `%APPDATA%/heightpipe` (Windows) or `~/.config/heightpipe`
+  (other), overridable with `HEIGHTPIPE_CONFIG_DIR` for tests.
+- **D11 (Stage 0):** `qet1_available()` lives in `config/settings.py` (lazy
+  `zstandard` + `numpy` import probe); the real registry arrives in Stage 2.
+- **D12 (Stage 0, env):** PyPI `gdal` has **no Windows wheels** (only sdist,
+  needs MSVC). Installed `gdal-3.13.3-cp312-cp312-win_amd64.whl` from
+  cgohlke/geospatial-wheels release v2026.11.14 into `.venv` instead (same
+  source as the system Python's GDAL 3.9.2). All other deps from `.[qet1,lidar,dev]`.
 
 ## Known gotchas / hints
 
@@ -109,10 +101,13 @@ Then proceed to Stage 1 in `PLAN.md`.
   downscaled; all-transparent tiles are skipped.
 - QET1 scale 4 covers ±8191.75 m; overflow tiles must be reported (with the
   tile's min/max elevation) and skipped, never silently corrupted.
-- `osgeo` (GDAL) is installed into the project venv explicitly
-  (`uv pip install gdal`; Windows wheels verified) — do not add it to
-  `pyproject.toml` dependencies. Fallback: conda-forge/OSGeo4W. Guard geo
-  tests so pure unit tests can run without GDAL.
+- `osgeo` (GDAL) is installed into the project venv explicitly — do not add it
+  to `pyproject.toml` dependencies. On Windows, `uv pip install gdal` tries to
+  build from sdist and fails (no MSVC / no PyPI wheels); download the cp312
+  wheel from `github.com/cgohlke/geospatial-wheels/releases` and install that
+  file with `uv pip install --python .venv\Scripts\python.exe <wheel>`.
+  Fallback: conda-forge/OSGeo4W. Guard geo tests so pure unit tests can run
+  without GDAL.
 - Setup on this machine: system Python is 3.10 (too old for `>=3.11`); use
   `uv venv --python 3.12` + `uv pip install -e ".[qet1,gui,lidar,dev]" gdal`
   and run tools via `uv run ...`. QGIS is never needed; CloudCompare/PDAL are
