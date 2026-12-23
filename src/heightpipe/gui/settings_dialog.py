@@ -1,0 +1,169 @@
+"""Settings dialog: output format (QET1 disabled without zstandard), QET1 params, workers."""
+
+from __future__ import annotations
+
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import (
+    QComboBox,
+    QDialog,
+    QDialogButtonBox,
+    QFormLayout,
+    QLabel,
+    QMessageBox,
+    QSpinBox,
+    QVBoxLayout,
+    QWidget,
+)
+
+from heightpipe.config import defaults
+from heightpipe.config import settings as settings_io
+from heightpipe.config.settings import Settings
+from heightpipe.core.errors import ConfigError, HeightPipeError
+
+
+class SettingsDialog(QDialog):
+    """Edit and persist user settings (output format, QET1 scale/level, workers, resampling)."""
+
+    def __init__(self, settings: Settings, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("HeightPipe Settings")
+        self.setMinimumWidth(460)
+        self._initial = settings
+        self._new_settings: Settings | None = None
+        self._qet1_available = settings_io.qet1_available()
+
+        root = QVBoxLayout(self)
+        form = QFormLayout()
+        form.setLabelAlignment(Qt.AlignmentFlag.AlignRight)
+
+        self.format_combo = QComboBox()
+        self.format_combo.addItem("Terrarium PNG (default)", "png")
+        self.format_combo.addItem("QET1 — opt-in compact binary", "qet1")
+        if not self._qet1_available:
+            item = self.format_combo.model().item(1)
+            if item is not None:
+                item.setEnabled(False)
+            self.format_combo.setItemData(
+                1,
+                "QET1 requires the optional 'zstandard' package — install with "
+                '`uv pip install -e ".[qet1]"`',
+                Qt.ItemDataRole.ToolTipRole,
+            )
+        form.addRow("Output format:", self.format_combo)
+
+        self.format_hint = QLabel(
+            "PNG stores 1/256 m Terrarium elevations; QET1 stores quantized int16 deltas."
+        )
+        self.format_hint.setWordWrap(True)
+        self.format_hint.setObjectName("hintLabel")
+        form.addRow("", self.format_hint)
+
+        self.scale_spin = QSpinBox()
+        self.scale_spin.setRange(1, 1000)
+        self.scale_spin.setValue(int(settings.qet1_scale))
+        form.addRow("QET1 scale (precision = 1/scale m):", self.scale_spin)
+
+        self.scale_hint = QLabel()
+        self.scale_hint.setObjectName("hintLabel")
+        form.addRow("", self.scale_hint)
+
+        self.zstd_spin = QSpinBox()
+        self.zstd_spin.setRange(defaults.ZSTD_LEVEL_MIN, defaults.ZSTD_LEVEL_MAX)
+        self.zstd_spin.setValue(int(settings.zstd_level))
+        form.addRow("QET1 zstd compression level:", self.zstd_spin)
+
+        self.workers_spin = QSpinBox()
+        self.workers_spin.setRange(0, 256)
+        self.workers_spin.setSpecialValueText("Auto (all CPUs)")
+        self.workers_spin.setValue(int(settings.workers) if settings.workers is not None else 0)
+        form.addRow("Worker processes:", self.workers_spin)
+
+        self.resampling_combo = QComboBox()
+        for name in defaults.ALLOWED_RESAMPLING:
+            self.resampling_combo.addItem(name, name)
+        index = self.resampling_combo.findData(settings.resampling)
+        if index >= 0:
+            self.resampling_combo.setCurrentIndex(index)
+        form.addRow("Tile resampling:", self.resampling_combo)
+
+        root.addLayout(form)
+
+        self.qet1_note = QLabel()
+        self.qet1_note.setWordWrap(True)
+        self.qet1_note.setObjectName("hintLabel")
+        root.addWidget(self.qet1_note)
+
+        buttons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        buttons.accepted.connect(self._accept)
+        buttons.rejected.connect(self.reject)
+        root.addWidget(buttons)
+
+        selected = settings.output_format
+        if selected == "qet1" and not self._qet1_available:
+            selected = "png"
+        self.format_combo.setCurrentIndex(max(0, self.format_combo.findData(selected)))
+        self.format_combo.currentIndexChanged.connect(self._sync_enabled)
+        self.scale_spin.valueChanged.connect(self._update_scale_hint)
+        self._sync_enabled()
+
+    @property
+    def result_settings(self) -> Settings | None:
+        """The saved settings after OK, or None if the dialog was cancelled."""
+        return self._new_settings
+
+    def _update_scale_hint(self, value: int | None = None) -> None:
+        scale = int(value if value is not None else self.scale_spin.value())
+        precision = 1.0 / scale
+        limit = defaults.QET1_MAX_ABS / scale
+        self.scale_hint.setText(
+            f"Precision {precision:g} m; representable range ±{limit:.2f} m. "
+            "Tiles with higher elevations are rejected (use a lower scale)."
+        )
+
+    def _sync_enabled(self, *_args: object) -> None:
+        qet1_selected = self.format_combo.currentData() == "qet1" and self._qet1_available
+        self.scale_spin.setEnabled(qet1_selected)
+        self.zstd_spin.setEnabled(qet1_selected)
+        self._update_scale_hint()
+        if not self._qet1_available:
+            self.qet1_note.setText(
+                "QET1 is unavailable because the optional 'zstandard' package is not installed. "
+                "PNG output is unaffected."
+            )
+        elif qet1_selected:
+            self.qet1_note.setText(
+                "QET1 is opt-in per output folder: tiles are written as <y>.qet1 and never "
+                "mixed with PNG tiles in the same dataset folder."
+            )
+        else:
+            self.qet1_note.setText(
+                "Terrarium PNG is the default. Choose QET1 here to make it the default format; "
+                "the zoom page can still override it for one run."
+            )
+
+    def _build_settings(self) -> Settings:
+        workers_value = int(self.workers_spin.value())
+        return Settings(
+            output_format=str(self.format_combo.currentData() or "png"),
+            qet1_scale=int(self.scale_spin.value()),
+            zstd_level=int(self.zstd_spin.value()),
+            resampling=str(self.resampling_combo.currentData() or defaults.DEFAULT_RESAMPLING),
+            workers=None if workers_value == 0 else workers_value,
+        )
+
+    def _accept(self) -> None:
+        try:
+            new_settings = self._build_settings()
+            new_settings.validate()
+            settings_io.save(None, new_settings)
+        except (ConfigError, HeightPipeError, OSError, ValueError) as exc:
+            QMessageBox.warning(
+                self,
+                "Settings not saved",
+                f"Could not save settings:\n{exc}\n\nFix the value and try again.",
+            )
+            return
+        self._new_settings = new_settings
+        self.accept()

@@ -1,0 +1,243 @@
+"""Main window: wizard shell (page stack), menus, settings dialog and background tasks."""
+
+from __future__ import annotations
+
+import logging
+
+from PySide6.QtCore import Signal
+from PySide6.QtGui import QAction, QCloseEvent, QKeySequence
+from PySide6.QtWidgets import (
+    QDialog,
+    QHBoxLayout,
+    QLabel,
+    QMainWindow,
+    QMessageBox,
+    QPushButton,
+    QStackedWidget,
+    QVBoxLayout,
+    QWidget,
+)
+
+from heightpipe.config import settings as settings_io
+from heightpipe.config.settings import Settings
+from heightpipe.core.errors import ConfigError
+from heightpipe.core.logging_setup import configure_logging
+from heightpipe.gui.pages.inspect_page import InspectPage
+from heightpipe.gui.pages.run_page import RunPage
+from heightpipe.gui.pages.source_page import SourcePage
+from heightpipe.gui.pages.zoom_page import ZoomPage
+from heightpipe.gui.settings_dialog import SettingsDialog
+from heightpipe.gui.state import WizardState
+
+logger = logging.getLogger(__name__)
+STEP_TITLES = ("Source", "Inspect & fixes", "Zoom & format", "Run")
+
+
+class MainWindow(QMainWindow):
+    """Four-step wizard: source → inspect/fixes → zoom/format → run/verify."""
+
+    log_line = Signal(str)
+
+    def __init__(self, settings: Settings | None = None, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("HeightPipe — raw heights to Terrarium PNG / QET1 tiles + bounds.txt")
+        self.resize(980, 780)
+        self.setMinimumSize(840, 660)
+        self.state = WizardState(
+            settings=settings if settings is not None else self._load_settings()
+        )
+        self._busy = False
+        configure_logging(level=logging.INFO, stream=False, sink=self._emit_log)
+
+        self.source_page = SourcePage(self.state)
+        self.inspect_page = InspectPage(self.state)
+        self.zoom_page = ZoomPage(self.state)
+        self.run_page = RunPage(self.state)
+        self.pages = [self.source_page, self.inspect_page, self.zoom_page, self.run_page]
+
+        central = QWidget()
+        root = QVBoxLayout(central)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
+
+        header = QWidget()
+        header.setObjectName("appHeader")
+        header_layout = QHBoxLayout(header)
+        header_layout.setContentsMargins(28, 14, 28, 14)
+        app_title = QLabel("HeightPipe")
+        app_title.setObjectName("appTitle")
+        app_subtitle = QLabel("Raw height data → web-mercator elevation tiles + bounds.txt")
+        app_subtitle.setObjectName("appSubtitle")
+        header_layout.addWidget(app_title)
+        header_layout.addSpacing(14)
+        header_layout.addWidget(app_subtitle)
+        header_layout.addStretch(1)
+        root.addWidget(header)
+
+        self.stack = QStackedWidget()
+        for page in self.pages:
+            self.stack.addWidget(page)
+        root.addWidget(self.stack, 1)
+
+        nav = QWidget()
+        nav.setObjectName("navBar")
+        nav_layout = QHBoxLayout(nav)
+        nav_layout.setContentsMargins(28, 12, 28, 12)
+        self.step_label = QLabel()
+        self.step_label.setObjectName("stepLabel")
+        self.back_button = QPushButton("← Back")
+        self.back_button.clicked.connect(self._on_back)
+        self.next_button = QPushButton("Next →")
+        self.next_button.setObjectName("primaryButton")
+        self.next_button.clicked.connect(self._on_next)
+        nav_layout.addWidget(self.step_label)
+        nav_layout.addStretch(1)
+        nav_layout.addWidget(self.back_button)
+        nav_layout.addWidget(self.next_button)
+        root.addWidget(nav)
+        self.setCentralWidget(central)
+
+        for page in self.pages:
+            page.changed.connect(self._update_nav)
+            page.busy_changed.connect(self._on_busy_changed)
+        self.log_line.connect(self.run_page.append_log)
+        self._build_menu()
+        self.statusBar().showMessage(self._settings_summary())
+        self._go_to(0)
+
+    @staticmethod
+    def _load_settings() -> Settings:
+        try:
+            return settings_io.load()
+        except ConfigError as exc:
+            logger.warning("cannot load settings (%s); using defaults", exc)
+            return Settings()
+
+    def _emit_log(self, line: str) -> None:
+        self.log_line.emit(line)
+
+    def _settings_summary(self) -> str:
+        settings = self.state.settings
+        workers = settings.workers if settings.workers is not None else "auto"
+        return (
+            f"Default format: {settings.output_format.upper()}  ·  Workers: {workers}  ·  "
+            f"Resampling: {settings.resampling}"
+        )
+
+    def _build_menu(self) -> None:
+        file_menu = self.menuBar().addMenu("&File")
+        choose_action = QAction("&Choose source folder…", self)
+        choose_action.setShortcut(QKeySequence.StandardKey.Open)
+        choose_action.triggered.connect(self._choose_source)
+        file_menu.addAction(choose_action)
+        file_menu.addSeparator()
+        exit_action = QAction("E&xit", self)
+        exit_action.setShortcut(QKeySequence.StandardKey.Quit)
+        exit_action.triggered.connect(self.close)
+        file_menu.addAction(exit_action)
+
+        tools_menu = self.menuBar().addMenu("&Tools")
+        settings_action = QAction("&Settings…", self)
+        settings_action.setShortcut(QKeySequence("Ctrl+,"))
+        settings_action.triggered.connect(self.open_settings)
+        tools_menu.addAction(settings_action)
+
+        help_menu = self.menuBar().addMenu("&Help")
+        about_action = QAction("&About HeightPipe", self)
+        about_action.triggered.connect(self._show_about)
+        help_menu.addAction(about_action)
+
+    # ------------------------------------------------------------------ navigation
+    def _go_to(self, index: int) -> None:
+        index = max(0, min(len(self.pages) - 1, index))
+        self.stack.setCurrentIndex(index)
+        self.pages[index].on_enter()
+        self._update_nav()
+
+    def _update_nav(self) -> None:
+        index = self.stack.currentIndex()
+        self.step_label.setText(f"Step {index + 1} of {len(self.pages)} — {STEP_TITLES[index]}")
+        self.back_button.setEnabled(index > 0 and not self._busy)
+        self.next_button.setVisible(index < len(self.pages) - 1)
+        self.next_button.setEnabled(not self._busy)
+
+    def _on_busy_changed(self, busy: bool) -> None:
+        self._busy = bool(busy)
+        self._update_nav()
+
+    def _choose_source(self) -> None:
+        if self._busy:
+            return
+        self._go_to(0)
+        self.source_page._browse_source()  # noqa: SLF001 - same action as the Browse button
+
+    def _on_next(self) -> None:
+        if self._busy:
+            return
+        index = self.stack.currentIndex()
+        page = self.pages[index]
+        if index == 0:
+            old_key = (self.state.source_dir, self.state.output_root, self.state.name)
+        page.apply()
+        error = page.validate()
+        if error:
+            QMessageBox.warning(self, "Check this step", error)
+            return
+        if not page.on_leave():
+            return
+        if index == 0:
+            new_key = (self.state.source_dir, self.state.output_root, self.state.name)
+            if new_key != old_key:
+                self.state.invalidate_after_source_change()
+        self._go_to(index + 1)
+
+    def _on_back(self) -> None:
+        if self._busy:
+            return
+        index = self.stack.currentIndex()
+        if index <= 0:
+            return
+        page = self.pages[index]
+        page.apply()
+        if not page.on_leave():
+            return
+        self._go_to(index - 1)
+
+    # ------------------------------------------------------------------ menu actions
+    def open_settings(self) -> None:
+        dialog = SettingsDialog(self.state.settings, self)
+        if dialog.exec() == QDialog.DialogCode.Accepted and dialog.result_settings is not None:
+            self.state.settings = dialog.result_settings
+            self.statusBar().showMessage(self._settings_summary())
+            current = self.stack.currentWidget()
+            if current in (self.zoom_page, self.run_page):
+                current.refresh()
+
+    def _show_about(self) -> None:
+        QMessageBox.about(
+            self,
+            "About HeightPipe",
+            "HeightPipe 0.1.0\n\n"
+            "Turns height rasters (GeoTIFF/IMG) and classified LiDAR (LAS/LAZ) into "
+            "web-mercator elevation tiles for Terra++ / TerraPlusMinus custom terrain "
+            "datasets.\n\n"
+            "Default output: Terrarium PNG tiles (256×256). Opt-in: QET1 binary tiles.\n"
+            "Output layout: <out>/<dataset>/bounds.txt + <zoom>/<x>/<y>.png|.qet1\n\n"
+            "heights.json / heights.json5 are never read or written.",
+        )
+
+    def closeEvent(self, event: QCloseEvent) -> None:
+        if self.run_page.controller.is_running or self.inspect_page.controller.is_running:
+            answer = QMessageBox.question(
+                self,
+                "Task running",
+                "A background task is still running. Cancel it and quit?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if answer != QMessageBox.StandardButton.Yes:
+                event.ignore()
+                return
+        for page in self.pages:
+            page.shutdown()
+        event.accept()

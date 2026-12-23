@@ -23,13 +23,17 @@ Stages 0–4 are implemented: headless `inspect`, `prepare`, `tile`, `run` and
 `verify` work on GeoTIFF/IMG rasters and classified LAS/LAZ LiDAR (working
 copies, CRS/flip/NoData fixes, 3857 VRT, bounds/zoom/stats, Terrarium PNG +
 QET1 tiles, `bounds.txt`, resume, verification, optional CloudCompare/PDAL CSF
-engines). Stage 5 (PySide6 GUI) is in progress; stages 6–8 (preview,
-verify/LiDAR tuning pages, polish) follow.
+engines). Stage 5 (PySide6 GUI foundation) is built and awaiting user review —
+launch it with `.venv\Scripts\python.exe -m heightpipe` (headless CLI remains
+`.venv\Scripts\python.exe -m heightpipe.cli ...`), manual checklist in
+[`docs/gui-smoke.md`](docs/gui-smoke.md). Stages 6–8 (preview, verify/LiDAR
+tuning pages, polish) follow after sign-off.
 
 | Doc | Purpose |
 |-----|---------|
 | [`AGENTS.md`](AGENTS.md) | Working rules, invariants, architecture, env setup |
 | [`docs/STATUS.md`](docs/STATUS.md) | Live snapshot: what's done, the next task, decisions, gotchas |
+| [`docs/gui-smoke.md`](docs/gui-smoke.md) | Manual GUI smoke checklist and review questions |
 | [`PLAN.md`](PLAN.md) | Full staged build plan with checkboxes and acceptance criteria |
 | [`docs/REFERENCE.md`](docs/REFERENCE.md) | Condensed formulas, formats, reference script map |
 | [`docs/STYLE.md`](docs/STYLE.md) | File style, coding conventions, testing, git rules |

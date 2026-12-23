@@ -1,0 +1,304 @@
+"""Wizard page 4: run the pipeline with progress, ETA, failures, log, cancel and resume."""
+
+from __future__ import annotations
+
+import time
+
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtWidgets import (
+    QGroupBox,
+    QHBoxLayout,
+    QLabel,
+    QMessageBox,
+    QPlainTextEdit,
+    QProgressBar,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+)
+
+from heightpipe.core.errors import HeightPipeError
+from heightpipe.gui.formatting import summarize_run_result
+from heightpipe.gui.pages.base import WizardPage
+from heightpipe.gui.state import WizardState
+from heightpipe.gui.workers import (
+    TaskController,
+    WorkerOutcome,
+    eta_text,
+    format_progress,
+    overall_percent,
+    run_task,
+)
+from heightpipe.pipeline.planning import estimate_plan
+from heightpipe.util.humanize import format_duration
+
+
+class RunPage(WizardPage):
+    """Starts the background run, shows progress/ETA/failures/log and supports cancel/resume."""
+
+    def __init__(self, state: WizardState, parent: QWidget | None = None) -> None:
+        super().__init__(state, parent)
+        self.controller = TaskController(self)
+        self.controller.progress.connect(self._on_progress)
+        self.controller.finished.connect(self._on_outcome)
+        self._started_at: float | None = None
+        self._tile_started_at: float | None = None
+        self._last_tile_done = 0
+        self._last_tile_total = 0
+        self._percent = 0
+        self.timer = QTimer(self)
+        self.timer.setInterval(500)
+        self.timer.timeout.connect(self._update_clock)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(28, 24, 28, 24)
+        layout.setSpacing(10)
+        title = QLabel("4 · Run")
+        title.setObjectName("pageTitle")
+        layout.addWidget(title)
+        intro = QLabel(
+            "Runs prepare → tile → bounds.txt → verify in the background. The window stays "
+            "responsive; Cancel stops cooperatively and keeps valid tiles for Resume."
+        )
+        intro.setWordWrap(True)
+        intro.setObjectName("pageIntro")
+        layout.addWidget(intro)
+
+        self.plan_label = QLabel("—")
+        self.plan_label.setObjectName("hintLabel")
+        self.plan_label.setWordWrap(True)
+        layout.addWidget(self.plan_label)
+
+        self.progress_bar = QProgressBar()
+        self.progress_bar.setRange(0, 100)
+        self.progress_bar.setValue(0)
+        self.progress_bar.setFormat("%p%")
+        layout.addWidget(self.progress_bar)
+
+        self.status_label = QLabel("Ready to run.")
+        self.status_label.setObjectName("statusLabel")
+        self.status_label.setWordWrap(True)
+        layout.addWidget(self.status_label)
+
+        clock_row = QHBoxLayout()
+        self.elapsed_label = QLabel("Elapsed: 0.0s")
+        self.eta_label = QLabel("ETA: --")
+        self.stats_label = QLabel("")
+        clock_row.addWidget(self.elapsed_label)
+        clock_row.addSpacing(18)
+        clock_row.addWidget(self.eta_label)
+        clock_row.addSpacing(18)
+        clock_row.addWidget(self.stats_label)
+        clock_row.addStretch(1)
+        layout.addLayout(clock_row)
+
+        buttons = QHBoxLayout()
+        self.start_button = QPushButton("Start")
+        self.start_button.setObjectName("primaryButton")
+        self.start_button.clicked.connect(lambda: self._start(resume=False))
+        self.resume_button = QPushButton("Resume (skip valid tiles)")
+        self.resume_button.clicked.connect(lambda: self._start(resume=True))
+        self.cancel_button = QPushButton("Cancel")
+        self.cancel_button.clicked.connect(self._cancel)
+        buttons.addWidget(self.start_button)
+        buttons.addWidget(self.resume_button)
+        buttons.addWidget(self.cancel_button)
+        buttons.addStretch(1)
+        layout.addLayout(buttons)
+
+        self.result_group = QGroupBox("Result")
+        result_layout = QVBoxLayout(self.result_group)
+        self.result_label = QLabel("—")
+        self.result_label.setWordWrap(True)
+        self.result_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        result_layout.addWidget(self.result_label)
+        self.result_group.setVisible(False)
+        layout.addWidget(self.result_group)
+
+        failures_group = QGroupBox("Failures")
+        failures_layout = QVBoxLayout(failures_group)
+        self.failures_view = QPlainTextEdit()
+        self.failures_view.setReadOnly(True)
+        self.failures_view.setMaximumHeight(80)
+        self.failures_view.setPlaceholderText("Failed tiles (overflow / read errors) appear here.")
+        failures_layout.addWidget(self.failures_view)
+        layout.addWidget(failures_group)
+
+        log_group = QGroupBox("Log")
+        log_layout = QVBoxLayout(log_group)
+        self.log_view = QPlainTextEdit()
+        self.log_view.setReadOnly(True)
+        self.log_view.setMaximumHeight(150)
+        self.log_view.setObjectName("logView")
+        log_layout.addWidget(self.log_view)
+        layout.addWidget(log_group)
+        self._sync_buttons(running=False)
+
+    # ------------------------------------------------------------------ state
+    def refresh(self) -> None:
+        prepared = self.state.prepared
+        if prepared is None or self.state.source_dir is None:
+            self.plan_label.setText("No prepared DEM — complete the previous steps first.")
+            self._sync_buttons(running=self.controller.is_running)
+            return
+        fmt = self.state.settings.output_format
+        zoom = self.state.zoom if self.state.zoom is not None else prepared.zoom
+        try:
+            estimate = estimate_plan(prepared.bounds, zoom, fmt)
+            tiles = (
+                f"{estimate.tile_count} planned tiles • ~{estimate.estimated_bytes / 1e6:.1f} MB"
+            )
+        except (HeightPipeError, ValueError):
+            tiles = "tile plan unavailable"
+        self.plan_label.setText(
+            f"Source: {self.state.source_dir}\n"
+            f"Output: {self.state.output_root / self.state.name}\n"
+            f"Format: {fmt.upper()}  ·  Zoom: {zoom}  ·  {tiles}  ·  "
+            f"Workers: {self.state.settings.workers or 'auto'}"
+        )
+        self._sync_buttons(running=self.controller.is_running)
+
+    def on_enter(self) -> None:
+        super().on_enter()
+        if not self.controller.is_running:
+            self.status_label.setText("Ready to run.")
+            self.progress_bar.setValue(self._percent)
+            self.elapsed_label.setText("Elapsed: 0.0s")
+            self.eta_label.setText("ETA: --")
+
+    def _sync_buttons(self, *, running: bool) -> None:
+        ready = self.state.prepared is not None and self.state.source_dir is not None
+        self.start_button.setEnabled(ready and not running)
+        self.resume_button.setEnabled(ready and not running)
+        self.cancel_button.setEnabled(running)
+
+    # ------------------------------------------------------------------ run lifecycle
+    def _start(self, *, resume: bool) -> None:
+        if self.controller.is_running:
+            return
+        try:
+            request = self.state.run_request(resume=resume)
+        except (HeightPipeError, ValueError) as exc:
+            QMessageBox.warning(self, "Cannot start run", str(exc))
+            return
+        prepared = self.state.prepared
+        use_prepared = (
+            prepared if prepared is not None and self.state.zoom in (None, prepared.zoom) else None
+        )
+        if use_prepared is None:
+            self.append_log("Zoom changed since prepare — the DEM will be prepared again.")
+        self.progress_bar.setValue(0)
+        self._percent = 0
+        self.failures_view.clear()
+        self.result_group.setVisible(False)
+        self._started_at = time.monotonic()
+        self._tile_started_at = None
+        self._last_tile_done = 0
+        self._last_tile_total = 0
+        self.status_label.setText("Starting…")
+        self.append_log(
+            f"Starting run: {request.name} ({request.settings.output_format.upper()}, "
+            f"zoom {request.zoom}, resume={resume})"
+        )
+        self._sync_buttons(running=True)
+        self.busy_changed.emit(True)
+        self.timer.start()
+        self.controller.start(
+            lambda progress, cancel: run_task(
+                request, prepared=use_prepared, progress=progress, cancel_token=cancel
+            ),
+            "run",
+        )
+
+    def _cancel(self) -> None:
+        if self.controller.is_running:
+            self.controller.cancel()
+            self.status_label.setText("Cancelling… waiting for workers to stop.")
+            self.cancel_button.setEnabled(False)
+
+    def _on_progress(self, event: object) -> None:
+        self._percent = max(self._percent, overall_percent(event))
+        self.progress_bar.setValue(self._percent)
+        self.status_label.setText(format_progress(event))
+        if event.stage == "tile":
+            if self._tile_started_at is None:
+                self._tile_started_at = time.monotonic()
+            self._last_tile_done, self._last_tile_total = event.done, event.total
+            self.stats_label.setText(f"Tiles: {event.done}/{event.total}")
+        self._update_clock()
+
+    def _update_clock(self) -> None:
+        if self._started_at is None:
+            return
+        now = time.monotonic()
+        self.elapsed_label.setText(f"Elapsed: {format_duration(now - self._started_at)}")
+        if self._tile_started_at is not None and self._last_tile_total > 0:
+            eta = eta_text(self._last_tile_done, self._last_tile_total, now - self._tile_started_at)
+            self.eta_label.setText(f"ETA: {eta}")
+        else:
+            self.eta_label.setText("ETA: --")
+
+    def _on_outcome(self, outcome: WorkerOutcome) -> None:
+        self.timer.stop()
+        self._update_clock()
+        self.busy_changed.emit(False)
+        self._sync_buttons(running=False)
+        if outcome.cancelled:
+            self.status_label.setText(
+                "Run cancelled — valid tiles already written are kept. Use Resume to continue."
+            )
+            self.append_log("Run cancelled by user.")
+            self._show_failures_from_summary(outcome.payload.get("summary"))
+            self.changed.emit()
+            return
+        if not outcome.ok:
+            self.status_label.setText("Run failed.")
+            self.append_log(f"Run failed: {outcome.error}")
+            self.result_group.setVisible(True)
+            self.result_label.setText(f"Run failed:\n{outcome.error}")
+            self._show_failures_from_summary(outcome.payload.get("summary"))
+            QMessageBox.warning(self, "Run failed", outcome.error or "Unknown error")
+            self.changed.emit()
+            return
+        result = outcome.payload.get("result")
+        summary = outcome.payload.get("summary", {})
+        self.progress_bar.setValue(100)
+        self._percent = 100
+        self.status_label.setText("Run complete — verify OK.")
+        if result is not None:
+            text = summarize_run_result(result, self.state.settings.output_format)
+        else:
+            text = "Run complete."
+        self.result_label.setText(text)
+        self.result_group.setVisible(True)
+        self._show_failures_from_summary(summary)
+        self.append_log("Run complete.")
+        self.changed.emit()
+
+    def _show_failures_from_summary(self, summary: object) -> None:
+        if not isinstance(summary, dict):
+            return
+        tiling = summary.get("tiling")
+        failures = tiling.get("failures", []) if isinstance(tiling, dict) else []
+        lines = [
+            f"{item.get('x')}/{item.get('y')}: {item.get('reason', item.get('error_kind', ''))}"
+            for item in failures
+            if isinstance(item, dict)
+        ]
+        if lines:
+            self.failures_view.setPlainText("\n".join(lines))
+
+    def append_log(self, line: str) -> None:
+        """Append a log line from the background logger sink."""
+        self.log_view.appendPlainText(line)
+
+    def validate(self) -> str | None:
+        if self.state.prepared is None:
+            return "Prepare a DEM first."
+        return None
+
+    def shutdown(self) -> None:
+        self.timer.stop()
+        if self.controller.is_running:
+            self.controller.cancel()
+            self.controller.wait(10000)

@@ -1,0 +1,457 @@
+"""Wizard page 2: source inspection summary, one-click fixes and DEM preparation."""
+
+from __future__ import annotations
+
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QComboBox,
+    QDoubleSpinBox,
+    QFormLayout,
+    QGroupBox,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QMessageBox,
+    QProgressBar,
+    QPushButton,
+    QTableWidget,
+    QTableWidgetItem,
+    QVBoxLayout,
+    QWidget,
+)
+
+from heightpipe.core.errors import HeightPipeError
+from heightpipe.gui.formatting import (
+    inspection_file_rows,
+    summarize_inspection,
+    summarize_prepared,
+)
+from heightpipe.gui.pages.base import WizardPage
+from heightpipe.gui.state import WizardState
+from heightpipe.gui.workers import (
+    TaskController,
+    WorkerOutcome,
+    format_progress,
+    inspect_task,
+    prepare_task,
+    progress_percent,
+)
+from heightpipe.pipeline.inspect_stage import InputInspection
+
+LIDAR_ENGINE_ITEMS = (
+    ("laspy — classified points (default)", "laspy"),
+    ("CloudCompare QCSF — cloth filter", "cloudcompare-csf"),
+    ("PDAL CSF — cloth filter", "pdal-csf"),
+)
+
+
+class InspectPage(WizardPage):
+    """Shows what was found, lets the user set fixes, then runs the prepare stage."""
+
+    def __init__(self, state: WizardState, parent: QWidget | None = None) -> None:
+        super().__init__(state, parent)
+        self.controller = TaskController(self)
+        self.controller.progress.connect(self._on_progress)
+        self.controller.finished.connect(self._on_outcome)
+        self._inspected_source: str | None = None
+        self._fix_error: str | None = None
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(28, 24, 28, 24)
+        layout.setSpacing(10)
+        title = QLabel("2 · Inspect & fixes")
+        title.setObjectName("pageTitle")
+        layout.addWidget(title)
+        intro = QLabel(
+            "Check the source files, apply one-click fixes on working copies, then build the "
+            "DEM that will be tiled. Your source files are never modified."
+        )
+        intro.setWordWrap(True)
+        intro.setObjectName("pageIntro")
+        layout.addWidget(intro)
+
+        self.status_label = QLabel("Waiting for a source folder…")
+        self.status_label.setObjectName("statusLabel")
+        self.status_label.setWordWrap(True)
+        layout.addWidget(self.status_label)
+
+        summary_group = QGroupBox("Source summary")
+        summary_layout = QVBoxLayout(summary_group)
+        self.summary_label = QLabel("—")
+        self.summary_label.setWordWrap(True)
+        self.summary_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        summary_layout.addWidget(self.summary_label)
+        layout.addWidget(summary_group)
+
+        files_group = QGroupBox("Files")
+        files_layout = QVBoxLayout(files_group)
+        self.files_table = QTableWidget(0, 3)
+        self.files_table.setHorizontalHeaderLabels(["File", "Details", "Issues"])
+        self.files_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.files_table.setSelectionMode(QTableWidget.SelectionMode.NoSelection)
+        self.files_table.verticalHeader().setVisible(False)
+        self.files_table.horizontalHeader().setStretchLastSection(True)
+        self.files_table.setMaximumHeight(130)
+        files_layout.addWidget(self.files_table)
+        layout.addWidget(files_group)
+
+        fixes_group = QGroupBox("One-click fixes (applied to working copies only)")
+        fixes_form = QFormLayout(fixes_group)
+        self.epsg_edit = QLineEdit()
+        self.epsg_edit.setPlaceholderText("e.g. 25833")
+        self.crs_hint = QLabel()
+        self.crs_hint.setObjectName("hintLabel")
+        self.crs_hint.setWordWrap(True)
+        crs_row = QVBoxLayout()
+        crs_row.addWidget(self.epsg_edit)
+        crs_row.addWidget(self.crs_hint)
+        fixes_form.addRow("Assign EPSG:", crs_row)
+
+        self.nodata_edit = QLineEdit()
+        self.nodata_edit.setPlaceholderText("keep source NoData (e.g. -32768)")
+        button_nd = QPushButton("Use -32768")
+        button_nd.clicked.connect(lambda: self.nodata_edit.setText("-32768"))
+        button_clear = QPushButton("Clear")
+        button_clear.clicked.connect(self.nodata_edit.clear)
+        nodata_row = QHBoxLayout()
+        nodata_row.addWidget(self.nodata_edit, 1)
+        nodata_row.addWidget(button_nd)
+        nodata_row.addWidget(button_clear)
+        fixes_form.addRow("NoData override:", nodata_row)
+
+        self.feet_check = QCheckBox("Heights are in feet → convert to metres (× 0.3048)")
+        fixes_form.addRow("", self.feet_check)
+        self.flip_hint = QLabel()
+        self.flip_hint.setObjectName("hintLabel")
+        self.flip_hint.setWordWrap(True)
+        fixes_form.addRow("", self.flip_hint)
+        layout.addWidget(fixes_group)
+
+        self.lidar_group = QGroupBox("LiDAR to DEM")
+        lidar_form = QFormLayout(self.lidar_group)
+        self.lidar_classes_edit = QLineEdit("2")
+        self.lidar_classes_edit.setPlaceholderText("2  or  2,5  or  1-2")
+        lidar_form.addRow("Ground classification:", self.lidar_classes_edit)
+        self.lidar_engine_combo = QComboBox()
+        for label, value in LIDAR_ENGINE_ITEMS:
+            self.lidar_engine_combo.addItem(label, value)
+        lidar_form.addRow("Engine:", self.lidar_engine_combo)
+        self.grid_step_spin = QDoubleSpinBox()
+        self.grid_step_spin.setRange(0.05, 1000.0)
+        self.grid_step_spin.setDecimals(3)
+        self.grid_step_spin.setSingleStep(0.5)
+        self.grid_step_spin.setValue(1.0)
+        lidar_form.addRow("DEM cell size (CRS units):", self.grid_step_spin)
+        self.cell_stat_combo = QComboBox()
+        self.cell_stat_combo.addItem("min — lowest point per cell", "min")
+        self.cell_stat_combo.addItem("avg — mean of points per cell", "avg")
+        lidar_form.addRow("Cell value:", self.cell_stat_combo)
+        self.fill_combo = QComboBox()
+        self.fill_combo.addItem("NoData — leave empty cells empty", "nodata")
+        self.fill_combo.addItem("Nearest neighbour — fill up to 2 cells", "nearest")
+        lidar_form.addRow("Empty cells:", self.fill_combo)
+        lidar_hint = QLabel(
+            "Classified clouds (engine laspy) keep only the selected ASPRS classes; ground is "
+            "class 2. CloudCompare / PDAL cloth filters are optional external tools for "
+            "unclassified clouds."
+        )
+        lidar_hint.setObjectName("hintLabel")
+        lidar_hint.setWordWrap(True)
+        lidar_form.addRow("", lidar_hint)
+        layout.addWidget(self.lidar_group)
+
+        action_row = QHBoxLayout()
+        self.prepare_button = QPushButton("Prepare DEM with these fixes")
+        self.prepare_button.setObjectName("primaryButton")
+        self.prepare_button.clicked.connect(self._start_prepare)
+        action_row.addWidget(self.prepare_button)
+        self.progress_bar = QProgressBar()
+        self.progress_bar.setRange(0, 100)
+        self.progress_bar.setValue(0)
+        self.progress_bar.setMaximumWidth(220)
+        self.progress_bar.setVisible(False)
+        action_row.addWidget(self.progress_bar)
+        action_row.addStretch(1)
+        layout.addLayout(action_row)
+
+        self.result_group = QGroupBox("Prepared DEM")
+        result_layout = QVBoxLayout(self.result_group)
+        self.result_label = QLabel("—")
+        self.result_label.setWordWrap(True)
+        self.result_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        result_layout.addWidget(self.result_label)
+        self.result_group.setVisible(False)
+        layout.addWidget(self.result_group)
+        layout.addStretch(1)
+        self._set_busy(False)
+
+    # ------------------------------------------------------------------ state sync
+    def refresh(self) -> None:
+        inspection = self.state.inspection
+        if inspection is None:
+            self._inspected_source = None
+            self._populate_empty()
+            return
+        self._populate_from_inspection(inspection)
+        self._sync_fields_from_state()
+        self._show_prepared()
+
+    def _populate_empty(self) -> None:
+        self.summary_label.setText("Inspecting…" if self.controller.is_running else "—")
+        self.files_table.setRowCount(0)
+        self.result_group.setVisible(False)
+        self.lidar_group.setVisible(False)
+        self.crs_hint.setText("")
+        self.flip_hint.setText("")
+
+    def _populate_from_inspection(self, inspection: InputInspection) -> None:
+        self.summary_label.setText(summarize_inspection(inspection))
+        rows = inspection_file_rows(inspection)
+        self.files_table.setRowCount(len(rows))
+        for row_index, (name, details, issues) in enumerate(rows):
+            for col, text in enumerate((name, details, issues)):
+                item = QTableWidgetItem(text)
+                item.setToolTip(text)
+                self.files_table.setItem(row_index, col, item)
+        self.files_table.resizeColumnsToContents()
+        has_raster = inspection.raster is not None
+        needs_epsg = inspection.has_missing_crs or not inspection.crs_consistent
+        self.epsg_edit.setEnabled(needs_epsg)
+        if needs_epsg:
+            self.crs_hint.setText(
+                "CRS is missing or inconsistent — enter the EPSG code (e.g. 25833 for UTM 33N). "
+                "It is written to working copies only."
+            )
+        else:
+            self.crs_hint.setText(
+                f"Detected EPSG:{inspection.common_epsg} (consistent). No fix needed."
+            )
+            self.epsg_edit.clear()
+        self.nodata_edit.setEnabled(has_raster)
+        self.feet_check.setEnabled(has_raster)
+        raster = inspection.raster
+        flipped = sum(1 for info in raster.files if info.flipped) if raster is not None else 0
+        if flipped:
+            self.flip_hint.setText(
+                f"{flipped} raster(s) have a positive N-S pixel size (flipped); they are "
+                "corrected automatically on working copies."
+            )
+        elif raster is not None:
+            self.flip_hint.setText("Raster orientation: north-up (no flip needed).")
+        else:
+            self.flip_hint.setText("")
+        has_lidar = inspection.lidar is not None
+        self.lidar_group.setVisible(has_lidar)
+        if has_lidar and inspection.lidar is not None:
+            histograms = [inspection.histogram_for(info.path) for info in inspection.lidar.files]
+            ground = sum(hist.count(2) for hist in histograms if hist is not None)
+            total = sum(hist.total for hist in histograms if hist is not None)
+            self.prepare_button.setToolTip(
+                f"Class 2 (ground) points in the source: {ground} of {total}. "
+                "Change the ground classification field to use other codes."
+            )
+
+    def _sync_fields_from_state(self) -> None:
+        self.epsg_edit.setText(str(self.state.epsg) if self.state.epsg else "")
+        self.nodata_edit.setText(
+            f"{self.state.nodata_value:g}" if self.state.nodata_value is not None else ""
+        )
+        self.feet_check.setChecked(bool(self.state.feet_to_metres))
+        self.lidar_classes_edit.setText(self.state.lidar_selection_text or "2")
+        index = self.lidar_engine_combo.findData(self.state.lidar_engine)
+        if index >= 0:
+            self.lidar_engine_combo.setCurrentIndex(index)
+        self.grid_step_spin.setValue(float(self.state.lidar_grid_step))
+        index = self.cell_stat_combo.findData(self.state.lidar_cell_stat)
+        if index >= 0:
+            self.cell_stat_combo.setCurrentIndex(index)
+        index = self.fill_combo.findData(self.state.lidar_fill)
+        if index >= 0:
+            self.fill_combo.setCurrentIndex(index)
+
+    def _show_prepared(self) -> None:
+        prepared = self.state.prepared
+        if prepared is None:
+            self.result_group.setVisible(False)
+            return
+        self.result_label.setText(summarize_prepared(prepared))
+        self.result_group.setVisible(True)
+
+    # ------------------------------------------------------------------ task lifecycle
+    def on_enter(self) -> None:
+        super().on_enter()
+        source = self.state.source_dir
+        if source is None:
+            self._populate_empty()
+            return
+        if self.state.inspection is not None:
+            self._inspected_source = str(source)
+            return
+        if self.controller.is_running:
+            return
+        key = str(source)
+        self._inspected_source = key
+        self._start_inspect(key, with_histograms=True)
+
+    def _start_inspect(self, source_key: str, *, with_histograms: bool) -> None:
+        self._populate_empty()
+        self._set_status("Inspecting source folder…")
+        self._set_busy(True)
+        self.controller.start(
+            lambda progress, cancel: inspect_task(
+                source_key,
+                with_histograms=with_histograms,
+                progress=progress,
+                cancel_token=cancel,
+            ),
+            "inspect",
+        )
+
+    def _start_prepare(self) -> None:
+        if self.controller.is_running:
+            return
+        error = self._validate_for_prepare()
+        if error is not None:
+            QMessageBox.warning(self, "Cannot prepare DEM", error)
+            return
+        self.progress_bar.setValue(0)
+        self.progress_bar.setVisible(True)
+        self._set_status("Preparing DEM…")
+        self._set_busy(True)
+        try:
+            request = self.state.prepare_request()
+        except (HeightPipeError, ValueError) as exc:
+            self._set_busy(False)
+            QMessageBox.warning(self, "Cannot prepare DEM", str(exc))
+            return
+        self.controller.start(
+            lambda progress, cancel: prepare_task(request, progress=progress, cancel_token=cancel),
+            "prepare",
+        )
+
+    def _on_progress(self, event: object) -> None:
+        percent = progress_percent(event)
+        self.progress_bar.setValue(percent)
+        self._set_status(format_progress(event))
+
+    def _on_outcome(self, outcome: WorkerOutcome) -> None:
+        self._set_busy(False)
+        if outcome.kind == "inspect":
+            self._handle_inspect_outcome(outcome)
+        elif outcome.kind == "prepare":
+            self._handle_prepare_outcome(outcome)
+
+    def _handle_inspect_outcome(self, outcome: WorkerOutcome) -> None:
+        if outcome.cancelled:
+            self._set_status("Inspection cancelled.")
+            return
+        if not outcome.ok:
+            self._inspected_source = None
+            self.summary_label.setText("—")
+            self._set_status(f"Inspection failed: {outcome.error}")
+            QMessageBox.warning(self, "Inspection failed", outcome.error or "Unknown error")
+            return
+        inspection = outcome.payload["inspection"]
+        self.state.inspection = inspection
+        self.state.epsg = None
+        self.state.nodata_value = None
+        self.state.prepared = None
+        self._populate_from_inspection(inspection)
+        self._show_prepared()
+        self._set_status("Inspection complete. Review the fixes, then prepare the DEM.")
+        self.changed.emit()
+
+    def _handle_prepare_outcome(self, outcome: WorkerOutcome) -> None:
+        if outcome.cancelled:
+            self._set_status("Preparation cancelled. No DEM was written.")
+            self.changed.emit()
+            return
+        if not outcome.ok:
+            self._set_status(f"Preparation failed: {outcome.error}")
+            QMessageBox.warning(self, "Preparation failed", outcome.error or "Unknown error")
+            self.changed.emit()
+            return
+        prepared = outcome.payload["result"]
+        self.state.prepared = prepared
+        self.state.zoom = prepared.zoom
+        self._show_prepared()
+        self._set_status("DEM prepared. Click Next to choose zoom and format.")
+        self.changed.emit()
+
+    def _set_status(self, text: str) -> None:
+        self.status_label.setText(text)
+
+    def _set_busy(self, busy: bool) -> None:
+        self.prepare_button.setEnabled(not busy)
+        self.busy_changed.emit(busy)
+
+    # ------------------------------------------------------------------ validation
+    def apply(self) -> None:
+        """Copy fix fields and LiDAR options into the shared wizard state."""
+        self._fix_error = None
+        epsg_text = self.epsg_edit.text().strip()
+        if epsg_text:
+            if not epsg_text.isdigit() or int(epsg_text) <= 0:
+                self._fix_error = "EPSG must be a positive integer, e.g. 25833."
+                return
+            self.state.epsg = int(epsg_text)
+        else:
+            self.state.epsg = None
+        nodata_text = self.nodata_edit.text().strip()
+        self.state.nodata_value = None
+        if nodata_text:
+            try:
+                self.state.nodata_value = float(nodata_text)
+            except ValueError:
+                self._fix_error = f"NoData override must be a number, got {nodata_text!r}."
+                return
+        self.state.feet_to_metres = self.feet_check.isChecked()
+        if self.state.has_lidar():
+            self.state.lidar_selection_text = self.lidar_classes_edit.text().strip() or "2"
+            self.state.lidar_engine = str(self.lidar_engine_combo.currentData() or "laspy")
+            self.state.lidar_grid_step = float(self.grid_step_spin.value())
+            self.state.lidar_cell_stat = str(self.cell_stat_combo.currentData() or "min")
+            self.state.lidar_fill = str(self.fill_combo.currentData() or "nodata")
+
+    def _validate_for_prepare(self) -> str | None:
+        self.apply()
+        if self._fix_error:
+            return self._fix_error
+        inspection = self.state.inspection
+        if inspection is None:
+            return "The source folder has not been inspected yet."
+        needs_epsg = inspection.has_missing_crs or not inspection.crs_consistent
+        if needs_epsg and self.state.epsg is None:
+            return (
+                "This source has no usable CRS — enter the EPSG code (e.g. 25833 for UTM "
+                "33N). It is assigned to working copies only."
+            )
+        if self.state.has_lidar():
+            try:
+                self.state.lidar_options()
+            except HeightPipeError as exc:
+                return str(exc)
+        return None
+
+    def validate(self) -> str | None:
+        error = self._validate_for_prepare()
+        if error is not None:
+            return error
+        if self.controller.is_running:
+            return "Inspection or preparation is still running — wait for it to finish."
+        if self.state.prepared is None:
+            return (
+                "Click 'Prepare DEM with these fixes' first: the DEM must be built before "
+                "choosing zoom and format."
+            )
+        return None
+
+    def on_leave(self) -> bool:
+        self.apply()
+        return True
+
+    def shutdown(self) -> None:
+        if self.controller.is_running:
+            self.controller.cancel()
+            self.controller.wait(10000)

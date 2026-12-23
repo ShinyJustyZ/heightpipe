@@ -180,6 +180,11 @@ argument construction (no subprocess); missing-binary handling.
 
 ## Stage 5 — GUI foundation
 
+> **Status (built, awaiting user review):** implementation + automated
+> pre-checks are done; boxes stay unchecked until the user reviews the pages
+> and dialogs (launch `.venv\Scripts\python.exe -m heightpipe`, checklist in
+> `docs/gui-smoke.md`).
+
 **Files:** `gui/app.py`, `gui/main_window.py`, `gui/workers.py`,
 `gui/settings_dialog.py`, `gui/pages/source_page.py`, `inspect_page.py`,
 `zoom_page.py`, `run_page.py`, `__main__.py`.

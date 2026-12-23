@@ -5,23 +5,30 @@
 
 ## Current snapshot
 
-- **Phase:** Stages 0–4 complete; Stage 5 (GUI foundation) built and awaiting
-  user review before ticking boxes.
-- **Last commit:** `Stage 4: LiDAR preparation (classified-first)`.
+- **Phase:** Stages 0–4 complete; Stage 5 GUI foundation **built and awaiting
+  user review/sign-off** (PLAN Stage 5 boxes are intentionally still unchecked
+  until the user reviews the pages/dialogs per `AGENTS.md`).
+- **Last commit:** `Stage 5: GUI foundation (awaiting user review)`.
 - **Code state:** Stage 0 core/config/util + Stage 1 `geo/` + Stage 2
   `formats/` + `tiling/` + Stage 3 `pipeline/` (bounds_out, verify_stage,
   orchestrator) + Stage 4 `lidar/` (discover, classification, options,
   rasterize/grid/geotiff, cloudcompare, pdal_ground, sample, tuning, variants)
-  + `pipeline/inspect_stage.py`; CLI `inspect`/`prepare`/`tile`/`run`/`verify`
-  (handlers in `cli_commands.py`, shared flags in `cli_support.py`). 260 tests
-  green, ruff check + format clean.
+  + `pipeline/inspect_stage.py`, `pipeline/planning.py` + Stage 5 `gui/`
+  (`app.py`, `main_window.py`, `workers.py`, `settings_dialog.py`, `state.py`,
+  `formatting.py`, `pages/source_page.py`, `inspect_page.py`, `zoom_page.py`,
+  `run_page.py`, `base.py`); CLI `inspect`/`prepare`/`tile`/`run`/`verify`
+  (handlers in `cli_commands.py`, shared flags in `cli_support.py`). Tests
+  green (unit + integration; new GUI payload/formatting/planning tests), ruff
+  check + format clean. Offscreen GUI smoke scripts passed for raster
+  PNG+QET1, classified LAS, missing-CRS EPSG flow, settings dialog and cancel
+  (scripts in temp dir, not committed; checklist in `docs/gui-smoke.md`).
 - **Real-data smoke test:** verified on `../sample_provider_dataset_tiff`
   (PNG, zoom 16, 5500 planned / 4703 written / 797 empty / 0 failed, verify
   OK, bounds `minX: 10.2727822, minZ: 58.9683846, maxX: 10.5699216,
   maxZ: 59.2462658`, output `out/SampleProvider/`). Re-verified after Stage 4
-  changes (same numbers, verify OK, nodata 3.2%). Policy: rerun after any
-  prepare/tile/bounds/verify change (see `AGENTS.md` → "Real-data smoke
-  test").
+  changes (same numbers, verify OK, nodata 3.2%). Stage 5 did not change
+  prepare/tile/bounds/verify code paths; rerun policy still applies after any
+  such change (see `AGENTS.md` → "Real-data smoke test").
 
 ## Local environment (verified)
 
@@ -41,9 +48,57 @@
 
 ## Next task (start here)
 
-Stage 5 — GUI foundation: user review of the built pages/dialogs (see
-`docs/gui-smoke.md`), apply feedback, then tick `PLAN.md` Stage 5 boxes.
-After sign-off → Stage 6 preview & maps.
+Stage 5 — **user review** of the GUI, then tick `PLAN.md` Stage 5 boxes:
+
+1. Launch `.venv\Scripts\python.exe -m heightpipe` and walk through
+   `docs/gui-smoke.md` (pages, settings dialog, error dialogs, cancel/resume,
+   PNG + QET1, classified LAS, missing CRS).
+2. Collect user feedback (layout, wording, behavior, defaults, look & feel),
+   apply it, re-run tests + offscreen smoke, record feedback in this file.
+3. After explicit user sign-off, mark Stage 5 checks `[x]` and move to Stage 6
+   (preview & maps).
+
+Stage 5 implementation summary:
+- `gui/app.py`: `create_app()` (Fusion style, `STYLESHEET`) + `main()` (lazy
+  PySide6 check with install hint, loads settings, shows MainWindow, can show a
+  readable settings-load warning).
+- `gui/main_window.py`: header + `QStackedWidget` wizard (Source → Inspect &
+  fixes → Zoom & format → Run), Back/Next nav, step label, menu bar (File:
+  Choose source folder…/Exit; Tools: Settings… Ctrl+,; Help: About), status
+  bar, close-confirmation while a task runs, log-line signal to the run page.
+- `gui/workers.py`: pure `PrepareRequest`/`RunRequest` payloads (+
+  `to_payload`/`from_payload`, `prepare_request()`, `with_resume()`),
+  `WorkerOutcome`, progress/ETA helpers (`stage_label`, `progress_percent`,
+  `overall_percent`, `format_progress`, `eta_text`), task functions
+  `inspect_task`/`prepare_task`/`run_task` (convert `HeightPipeError`/
+  `CancelledError` into outcomes), and the Qt `TaskController` + `_TaskWorker`
+  (QThread, progress/finished signals, cooperative `CancelToken`, `wait()`).
+- `gui/state.py`: Qt-free `WizardState` (settings, source, output root, name,
+  inspection, fixes, LiDAR fields, zoom, prepared) building prepare/run
+  requests.
+- `gui/formatting.py`: pure text summaries (inspection, file rows, prepared
+  DEM, run result).
+- `gui/settings_dialog.py`: output format (QET1 item disabled + tooltip when
+  `zstandard` unavailable; falls back to PNG), QET1 scale (live precision/range
+  hint) + zstd level, workers (0 = Auto), tile resampling; validates, saves via
+  `config.settings.save` (per-user settings.json), shows readable error on
+  failure.
+- `gui/pages/`: `source_page.py` (source folder, dataset name auto-fill,
+  output folder, inline status), `inspect_page.py` (summary, files table with
+  flags/histogram, EPSG/NoData/-32768/feet fixes, LiDAR group with ground
+  classes, engine, cell size/stat/fill, background inspect + prepare with
+  progress, prepared-DEM result panel), `zoom_page.py` (suggested zoom + spin,
+  Use suggested, tile grid count, resolution, tile span, rough size estimate,
+  PNG/QET1 radio with QET1 controls disabled without zstandard, precision
+  hint, output layout preview), `run_page.py` (plan line, progress bar,
+  elapsed/ETA/tile counter, Start / Resume / Cancel, result panel, failures
+  pane, log pane; Ticker `QTimer` 500 ms; uses prepared DEM when zoom is
+  unchanged and re-prepares when the zoom was changed on the zoom page).
+- `__main__.py`: now launches the GUI; headless CLI stays
+  `python -m heightpipe.cli ...`.
+- `pipeline/planning.py`: `estimate_plan(bounds, zoom, format, bytes_per_tile?)`
+  → `PlanEstimate` (tile count, columns/rows, ground resolution, tile span,
+  estimated bytes from `defaults.ESTIMATED_TILE_BYTES`).
 
 Working CLI now:
 - `inspect --source DIR [--json]` (rasters and/or LiDAR)
@@ -124,6 +179,19 @@ Working CLI now:
   `pipeline/inspect_stage.py` combines raster + LiDAR inspection; tests cover
   discover/classification/rasterize/cloudcompare/pdal/tuning and an
   end-to-end LAS -> DEM -> PNG/QET1 tiles + bounds + verify flow.
+
+- [ ] Stage 5 GUI foundation **built, awaiting user sign-off** (do not tick
+  until reviewed): `gui/app.py`, `main_window.py`, `workers.py`,
+  `settings_dialog.py`, `state.py`, `formatting.py`, `pages/*`, `__main__.py`
+  GUI entry; `pipeline/planning.py`; pure unit tests
+  (`test_gui_workers.py`, `test_gui_formatting.py`, `test_pipeline_planning.py`);
+  manual checklist `docs/gui-smoke.md`. Offscreen smoke runs (temporary
+  scripts, not committed) passed for: raster source PNG run + verify OK; QET1
+  selected via Settings dialog + run + verify OK (separate dataset name);
+  classified LAS with class selection 5 → DEM/tiles/verify OK; missing-CRS
+  LAS blocked with readable message until EPSG entered; cancel of a fake
+  long-running task via `TaskController.cancel()`. Interactive look & feel
+  and real-display review are still open (needs the user).
 
 ## Decisions log
 
@@ -241,6 +309,38 @@ Working CLI now:
   / `CsfParams` / `TuningVariant` support `to_dict`/`from_dict` for Stage 7
   persistence.
 
+- **D23 (Stage 5):** GUI architecture — PySide6 only under `gui/`; pages are
+  Qt widgets driven by a Qt-free `WizardState`; all heavy work runs in a
+  `TaskController` (QThread + `_TaskWorker`) calling pure task functions in
+  `gui/workers.py` that wrap `prepare_dataset` / `run_pipeline` /
+  `inspect_inputs`; progress arrives via Qt signals from a `ProgressCallback`;
+  cancel uses the core `CancelToken`; logging uses `configure_logging(sink=...)`
+  forwarded through a queued `MainWindow.log_line` signal. Core never imports
+  Qt. `gui/` imports only `pipeline`/`core`/`config`/`formats`-adjacent public
+  helpers (plus its own modules), never `geo/`/`tiling/`/`lidar/` internals
+  directly, except `config.settings.qet1_available` for display and
+  `config.settings.load/save`.
+- **D24 (Stage 5):** Wizard flow and defaults — step 1 collects source folder,
+  dataset name (auto-filled from folder until edited) and output root
+  (default `Path.cwd()/"out"`); work dir is `<out>/.heightpipe/<name>`. Step 2
+  inspects in a background thread with classification histograms, applies
+  fixes via `PrepareRequest` (EPSG only required when missing/inconsistent,
+  NoData override, feet→metres, LiDAR ground classes `2` default, engine
+  `laspy` default and only `laspy`/`cloudcompare-csf`/`pdal-csf` exposed in
+  the Stage 5 combo, cell size 1.0, cell value min/avg, empty fill
+  nodata/nearest) and builds the DEM before Next is allowed. Step 3 defaults
+  to the suggested zoom, recalculates tile count/resolution/rough size
+  (PNG 28 KB/tile, QET1 9 KB/tile heuristics), PNG first with QET1 opt-in
+  (disabled with tooltip/hint when `zstandard` is missing), and writes the
+  chosen format/scale/zstd into `state.settings` for the run. Step 4 runs
+  with the prepared DEM when the chosen zoom equals the prepared zoom, else
+  re-prepares through `run_pipeline(zoom=...)`; Start = resume off, Resume =
+  resume on; Cancel cancels the token and keeps valid tiles. Settings dialog
+  saves through `config.settings.save` (errors shown, never crashes).
+- **D25 (Stage 5):** `python -m heightpipe` now launches the GUI; the
+  headless CLI remains `python -m heightpipe.cli`. `python -m heightpipe.cli`
+  tests unaffected. `pyproject.toml` `lidar` extra now also lists `lazrs`.
+
 ## Known gotchas / hints
 
 - `heights.json` in `../test_run/` has a UTF-8 BOM; that's why `jsonio` reads
@@ -294,6 +394,16 @@ Working CLI now:
 - `python -m heightpipe` starts the GUI from Stage 5 on; the headless CLI is
   `python -m heightpipe.cli ...`. PySide6 is installed in `.venv`
   (`PySide6==6.12.1`); `QT_QPA_PLATFORM=offscreen` works for smoke scripts.
+- GUI + Windows multiprocessing: the GUI calls `run_pipeline` from a worker
+  thread, and tiling with `workers=None`/auto uses `ProcessPoolExecutor`
+  (spawn). Any script that drives the GUI/`run_task` on Windows MUST guard its
+  entry point with `if __name__ == "__main__":` (the real entry
+  `heightpipe/__main__.py` does), otherwise spawned children re-run the
+  script and hang. For fast GUI smoke runs set `workers: 1` in settings or
+  keep the guard in the driver script.
+- GUI log pane uses `configure_logging(level=INFO, stream=False, sink=...)`
+  installed by `MainWindow`; calling `configure_logging` elsewhere (CLI/tests)
+  replaces those owned handlers.
 - Tile-range math takes the max_x / min_y edges as exclusive-ish by stepping
   one ULP back in tile-index space, so an extent ending exactly on a tile
   boundary does not include the neighbouring tile.
