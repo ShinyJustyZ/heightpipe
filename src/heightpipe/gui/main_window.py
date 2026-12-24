@@ -144,6 +144,7 @@ class MainWindow(QMainWindow):
         for page in self.all_pages:
             page.changed.connect(self._update_nav)
             page.busy_changed.connect(self._on_busy_changed)
+        self.run_page.debug_toggled.connect(self._set_debug_logging)
         self.log_line.connect(self.run_page.append_log)
         self._build_menu()
         self.statusBar().setSizeGripEnabled(False)
@@ -160,6 +161,11 @@ class MainWindow(QMainWindow):
 
     def _emit_log(self, line: str) -> None:
         self.log_line.emit(line)
+
+    def _set_debug_logging(self, enabled: bool) -> None:
+        level = logging.DEBUG if enabled else logging.INFO
+        configure_logging(level=level, stream=False, sink=self._emit_log)
+        logger.info("Debug logging %s.", "enabled" if enabled else "disabled")
 
     def _settings_summary(self) -> str:
         settings = self.state.settings

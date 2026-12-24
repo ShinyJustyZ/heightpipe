@@ -5,11 +5,13 @@
 
 ## Current snapshot
 
-- **Phase:** Stages 0–4 complete; Stage 5 GUI foundation **built, awaiting
-  sign-off** (round 1 fixes applied; round 2 polish issues deliberately
-  deferred by the user to Stage 8, tracked in `docs/KNOWN-ISSUES.md`); Stages
-  6–7 **built, awaiting user review/sign-off** (PLAN boxes for Stages 5–7
-  stay unchecked until user feedback is addressed).
+- **Phase:** Stages 0–4 complete; Stage 5 GUI foundation round 1 fixes applied;
+  Stages 6–7 built and mostly signed off (user: "They work" — remaining review
+  items are logged as KI-9 … KI-15 in `docs/KNOWN-ISSUES.md`). **Stage 8 in
+  progress:** batch 1 (KI-1 … KI-8) implemented and awaiting user verification
+  in Windows light + dark mode; batch 2 (KI-9 … KI-15 + docs/packaging/
+  robustness/performance/QA) follows after batch 1 verification. PLAN boxes
+  for Stages 5–7 stay unchecked until the user confirms sign-off.
 - **Last commit:** `Stage 6-7: preview/map pages, verify browser and LiDAR tuning`.
 - **Code state:** Stage 0 core/config/util + Stage 1 `geo/` + Stage 2
   `formats/` + `tiling/` + Stage 3 `pipeline/` + Stage 4 `lidar/` + Stage 5
@@ -56,21 +58,24 @@
 
 ## Next task (start here)
 
-**User review/sign-off pending for Stages 5–7** (Stage 8 not started; round 2
-polish items KI-1 … KI-8 are still deliberately deferred to Stage 8):
+**Stage 8 batch 1 implemented — waiting for the user to verify KI-1 … KI-8**
+(see `docs/gui-smoke.md` → "Stage 8 batch 1 verification" and
+`docs/KNOWN-ISSUES.md`):
 
-1. Launch `.venv\Scripts\python.exe -m heightpipe` and review the new flow
-   against `docs/gui-smoke.md` sections 6–7: Preview & map (tile map status
-   colors, bounds gold outline, click tile, PNG/QET1 tile preview, NoData
-   toggle, zoom/pan, drag profile, overflow red cell with min/max) and Verify
-   report (summary, copy bounds, per-tile browser/filters) plus LiDAR tuning
-   (classification histogram picker, CSF params, sample area selector,
-   before/after hillshade + shared profile, Accept persists settings). Also
-   re-check the Stage 5 pages if not already signed off.
-2. Apply user feedback, re-test, then tick the relevant PLAN boxes. Do not
-   start Stage 8 or the deferred KI-1 … KI-8 polish items without explicit
-   user go-ahead.
-3. Note: external CloudCompare/PDAL CSF engines are still not installed on
+1. Launch `.venv\Scripts\python.exe -m heightpipe` in Windows light **and**
+   dark mode and check KI-1 … KI-8 (theme/popups app-wide, spin arrows,
+   Step 2 inspecting indicator, feet checkbox, optional-fixes wording/rows,
+   PNG/QET1 radio indicators, Start vs Resume, verify logs/progress + Debug
+   log checkbox).
+2. Apply any feedback, then tick KI-1 … KI-8 in `docs/KNOWN-ISSUES.md` after
+   the user confirms both modes.
+3. **Batch 2 (after batch 1 sign-off):** KI-9 … KI-15 (pre-run source bounds
+   map, basemap, top-map zoom/combine, profile hover readout, sort OK tiles,
+   re-Verify freeze, real LiDAR testing) plus the remaining Stage 8
+   deliverables (README quickstart / PNG-vs-QET1 notes, robust error/edge-case
+   pass, real-dataset performance pass, packaging notes + release checklist,
+   real-country QA, rerun PNG + QET1 smoke).
+4. Note: external CloudCompare/PDAL CSF engines are still not installed on
    this machine; real classified LiDAR tuning works via `laspy` (verified in
    offscreen smoke), while external tuning is covered by fake-backend tests
    and shows a readable "not installed" error in the GUI.
@@ -512,6 +517,23 @@ Working CLI now:
   includes them. Verify page defaults its filter to "Issues only" when issues
   exist, otherwise "All tile records"; bounds copy uses the on-disk
   `bounds.txt` text when available.
+- **D32 (Stage 8 batch 1):** theme fix forces one complete light `QPalette` +
+  Fusion + stylesheet for the whole app (including popups, `QMessageBox`,
+  menus, scrollbars) so Windows light/dark mode render identically; SVG arrow
+  / check / radio-dot glyphs live in `gui/assets/` (package-data in
+  `pyproject.toml`). Step 2 presents an "Optional fixes" summary computed by
+  pure `gui.formatting.fixes_overview()` and hides irrelevant EPSG/NoData/flip
+  rows; the inspect page shows an indeterminate "Inspecting files…" bar;
+  Start = fresh run, Resume is enabled when tiles already exist in the output
+  folder (`formatting.dataset_has_tiles`). Verification emits throttled
+  `verify` progress events (`pipeline/verify_progress.py`, mapped to 93–100%
+  in `overall_percent`), INFO milestone logs and DEBUG per-tile logs
+  (`pipeline/verify_checks.py`, split from `verify_stage.py`); the Run page
+  Log group has a "Debug log" checkbox that reconfigures the GUI sink between
+  INFO and DEBUG. Automated tests added: `test_gui_theme.py`, fixes-overview /
+  dataset-has-tiles, verify progress/cancel/log tests; real-data PNG smoke
+  rerun OK (existing 4703 tiles, 0 failed, verify OK). KI boxes remain open
+  until the user verifies light + dark mode.
 
 ## Known gotchas / hints
 

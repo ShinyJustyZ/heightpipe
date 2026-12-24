@@ -195,6 +195,8 @@ def overall_percent(event: ProgressEvent) -> int:
         return int(round(max(0.0, min(1.0, event.fraction)) * 15.0))
     if event.stage == "tile":
         return 15 + int(round(max(0.0, min(1.0, event.fraction)) * 78.0))
+    if event.stage == "verify":
+        return 93 + int(round(max(0.0, min(1.0, event.fraction)) * 7.0))
     if event.stage == "run":
         if event.done <= 1:
             return 15

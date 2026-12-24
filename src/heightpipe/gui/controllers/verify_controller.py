@@ -8,7 +8,7 @@ from typing import Any
 
 from heightpipe.config.settings import Settings
 from heightpipe.core.errors import CancelledError, HeightPipeError
-from heightpipe.core.events import CancelToken, ProgressCallback, emit_progress
+from heightpipe.core.events import CancelToken, ProgressCallback
 from heightpipe.pipeline.planning import build_tile_plan
 from heightpipe.pipeline.verify_stage import VerifyReport, verify_dataset
 from heightpipe.pipeline.verify_tiles import TileVerifyResult
@@ -92,17 +92,17 @@ def verify_task(
     try:
         if cancel_token is not None:
             cancel_token.raise_if_cancelled()
-        emit_progress(progress, "verify", 0, 2, "checking bounds, layout and tiles")
         report = verify_dataset(
             job.dataset_dir,
             job.plan,
             job.format_name,
             job.settings,
             source_path=job.source_path,
+            progress=progress,
+            cancel_token=cancel_token,
         )
         if cancel_token is not None:
             cancel_token.raise_if_cancelled()
-        emit_progress(progress, "verify", 2, 2, "verification complete")
     except CancelledError:
         return WorkerOutcome(kind="verify", ok=False, cancelled=True, error="cancelled")
     except (HeightPipeError, OSError, ValueError) as exc:

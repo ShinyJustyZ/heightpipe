@@ -83,3 +83,32 @@ def test_verify_treats_state_recorded_empty_tiles_as_skipped(tmp_path):
     assert report.ok, report.issues
     assert report.actual_tiles == 1 and report.skipped_empty == 1
     assert report.missing == []
+
+
+def test_verify_emits_progress_logs_and_honours_cancel(tmp_path, caplog):
+    import logging
+
+    from heightpipe.core.errors import CancelledError
+    from heightpipe.core.events import CancelToken
+
+    settings = Settings(output_format="png", resolution=16)
+    out, plan, fmt = _make_dataset(tmp_path, "png", settings)
+    events = []
+    with caplog.at_level(logging.INFO, logger="heightpipe"):
+        report = verify_dataset(out, plan, "png", settings, progress=events.append)
+    assert report.ok
+    verify_events = [event for event in events if event.stage == "verify"]
+    assert [event.done for event in verify_events][:1] == [0]
+    assert verify_events[-1].done == verify_events[-1].total
+    assert verify_events[-1].message == "verification complete"
+    assert any("checked tile 1/2" in event.message for event in verify_events)
+    assert any("decoding 2 tile(s)" in event.message for event in verify_events)
+    messages = [record.getMessage() for record in caplog.records]
+    assert any("verify: starting PNG verification" in message for message in messages)
+    assert any("verify: bounds.txt matches expected bounds" in message for message in messages)
+    assert any("verify: OK" in message for message in messages)
+
+    token = CancelToken()
+    token.cancel()
+    with pytest.raises(CancelledError):
+        verify_dataset(out, plan, "png", settings, cancel_token=token)

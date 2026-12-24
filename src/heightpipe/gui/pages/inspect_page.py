@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
 
 from heightpipe.core.errors import HeightPipeError
 from heightpipe.gui.formatting import (
+    fixes_overview,
     inspection_file_rows,
     summarize_inspection,
     summarize_prepared,
@@ -58,6 +59,7 @@ class InspectPage(WizardPage):
         self.controller.finished.connect(self._on_outcome)
         self._inspected_source: str | None = None
         self._fix_error: str | None = None
+        self._busy = False
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(24, 16, 24, 16)
@@ -66,8 +68,8 @@ class InspectPage(WizardPage):
         title.setObjectName("pageTitle")
         layout.addWidget(title)
         intro = QLabel(
-            "Check the source files, apply one-click fixes on working copies, then build the "
-            "DEM that will be tiled. Your source files are never modified."
+            "Check the source files, apply optional fixes on working copies only if something "
+            "is wrong, then build the DEM that will be tiled. Your source files are never modified."
         )
         intro.setWordWrap(True)
         intro.setObjectName("pageIntro")
@@ -77,6 +79,21 @@ class InspectPage(WizardPage):
         self.status_label.setObjectName("statusLabel")
         self.status_label.setWordWrap(True)
         layout.addWidget(self.status_label)
+
+        self.inspect_row = QWidget()
+        inspect_row = QHBoxLayout(self.inspect_row)
+        inspect_row.setContentsMargins(0, 0, 0, 0)
+        self.inspect_busy_label = QLabel("Inspecting files…")
+        self.inspect_busy_label.setObjectName("statusLabel")
+        self.inspect_bar = QProgressBar()
+        self.inspect_bar.setRange(0, 0)
+        self.inspect_bar.setTextVisible(False)
+        self.inspect_bar.setMaximumWidth(220)
+        inspect_row.addWidget(self.inspect_busy_label)
+        inspect_row.addWidget(self.inspect_bar)
+        inspect_row.addStretch(1)
+        self.inspect_row.setVisible(False)
+        layout.addWidget(self.inspect_row)
 
         summary_group = QGroupBox("Source summary")
         summary_layout = QVBoxLayout(summary_group)
@@ -103,31 +120,51 @@ class InspectPage(WizardPage):
         files_layout.addWidget(self.files_table)
         layout.addWidget(files_group)
 
-        fixes_group = QGroupBox("One-click fixes (applied to working copies only)")
-        fixes_form = QFormLayout(fixes_group)
+        fixes_group = QGroupBox("Optional fixes (only if something is wrong)")
+        fixes_layout = QVBoxLayout(fixes_group)
+        fixes_intro = QLabel(
+            "These are optional. Any fix is applied to working copies — your source files "
+            "are never modified. If nothing is wrong, just prepare the DEM below."
+        )
+        fixes_intro.setObjectName("hintLabel")
+        fixes_intro.setWordWrap(True)
+        fixes_layout.addWidget(fixes_intro)
+        self.fixes_summary_label = QLabel("—")
+        self.fixes_summary_label.setObjectName("statusLabel")
+        self.fixes_summary_label.setWordWrap(True)
+        fixes_layout.addWidget(self.fixes_summary_label)
+        fixes_form = QFormLayout()
+        fixes_layout.addLayout(fixes_form)
+        self._fixes_form = fixes_form
         self.epsg_edit = QLineEdit()
         self.epsg_edit.setPlaceholderText("e.g. 25833")
         self.crs_hint = QLabel()
         self.crs_hint.setObjectName("hintLabel")
         self.crs_hint.setWordWrap(True)
-        crs_row = QVBoxLayout()
+        crs_box = QWidget()
+        crs_row = QVBoxLayout(crs_box)
+        crs_row.setContentsMargins(0, 0, 0, 0)
         crs_row.addWidget(self.epsg_edit)
         crs_row.addWidget(self.crs_hint)
-        fixes_form.addRow("Assign EPSG:", crs_row)
+        fixes_form.addRow("EPSG code:", crs_box)
 
         self.nodata_edit = QLineEdit()
-        self.nodata_edit.setPlaceholderText("keep source NoData (e.g. -32768)")
-        button_nd = QPushButton("Use -32768")
-        button_nd.clicked.connect(lambda: self.nodata_edit.setText("-32768"))
-        button_clear = QPushButton("Clear")
-        button_clear.clicked.connect(self.nodata_edit.clear)
-        nodata_row = QHBoxLayout()
+        self.nodata_edit.setPlaceholderText("e.g. -32768")
+        self.button_nd = QPushButton("Use -32768")
+        self.button_nd.clicked.connect(lambda: self.nodata_edit.setText("-32768"))
+        self.button_clear = QPushButton("Clear")
+        self.button_clear.clicked.connect(self.nodata_edit.clear)
+        nodata_box = QWidget()
+        nodata_row = QHBoxLayout(nodata_box)
+        nodata_row.setContentsMargins(0, 0, 0, 0)
         nodata_row.addWidget(self.nodata_edit, 1)
-        nodata_row.addWidget(button_nd)
-        nodata_row.addWidget(button_clear)
-        fixes_form.addRow("NoData override:", nodata_row)
+        nodata_row.addWidget(self.button_nd)
+        nodata_row.addWidget(self.button_clear)
+        fixes_form.addRow("NoData override:", nodata_box)
+        self._crs_row_widget = crs_box
+        self._nodata_row_widget = nodata_box
 
-        self.feet_check = QCheckBox("Heights are in feet → metres (× 0.3048)")
+        self.feet_check = QCheckBox("Convert heights from feet to metres (optional, × 0.3048)")
         self.feet_check.setToolTip(
             "Convert elevations from feet to metres (multiply by 0.3048) for the elevation "
             "range and summary stats."
@@ -216,6 +253,25 @@ class InspectPage(WizardPage):
         self.lidar_group.setVisible(False)
         self.crs_hint.setText("")
         self.flip_hint.setText("")
+        self.fixes_summary_label.setText("—")
+        self._fixes_form.setRowVisible(self._crs_row_widget, False)
+        self._fixes_form.setRowVisible(self._nodata_row_widget, False)
+        self._fixes_form.setRowVisible(self.flip_hint, False)
+        self._sync_fix_enabled()
+
+    def _sync_fix_enabled(self) -> None:
+        inspection = self.state.inspection
+        idle = not self._busy
+        overview = fixes_overview(inspection) if inspection is not None else None
+        epsg_on = bool(idle and overview is not None and overview.needs_epsg)
+        nodata_on = bool(idle and overview is not None and overview.needs_nodata)
+        self.epsg_edit.setEnabled(epsg_on)
+        self.nodata_edit.setEnabled(nodata_on)
+        self.button_nd.setEnabled(nodata_on)
+        self.button_clear.setEnabled(nodata_on)
+        self.feet_check.setEnabled(bool(idle and overview is not None and overview.has_raster))
+        self.lidar_group.setEnabled(bool(idle and overview is not None))
+        self.prepare_button.setEnabled(bool(idle and overview is not None))
 
     def _populate_from_inspection(self, inspection: InputInspection) -> None:
         self.summary_label.setText(summarize_inspection(inspection))
@@ -230,32 +286,31 @@ class InspectPage(WizardPage):
         row_height = max(28, self.files_table.verticalHeader().defaultSectionSize())
         table_height = header_height + max(1, len(rows)) * row_height + 10
         self.files_table.setFixedHeight(max(86, min(230, table_height)))
-        has_raster = inspection.raster is not None
-        needs_epsg = inspection.has_missing_crs or not inspection.crs_consistent
-        self.epsg_edit.setEnabled(needs_epsg)
-        if needs_epsg:
+        overview = fixes_overview(inspection)
+        self.fixes_summary_label.setText(overview.summary)
+        self._fixes_form.setRowVisible(self._crs_row_widget, overview.needs_epsg)
+        self._fixes_form.setRowVisible(self._nodata_row_widget, overview.needs_nodata)
+        self._fixes_form.setRowVisible(self.flip_hint, overview.flipped > 0)
+        if overview.needs_epsg:
             self.crs_hint.setText(
                 "CRS is missing or inconsistent — enter the EPSG code (e.g. 25833 for UTM 33N). "
                 "It is written to working copies only."
             )
         else:
-            self.crs_hint.setText(
-                f"Detected EPSG:{inspection.common_epsg} (consistent). No fix needed."
-            )
+            self.crs_hint.setText("")
             self.epsg_edit.clear()
-        self.nodata_edit.setEnabled(has_raster)
-        self.feet_check.setEnabled(has_raster)
-        raster = inspection.raster
-        flipped = sum(1 for info in raster.files if info.flipped) if raster is not None else 0
-        if flipped:
+        if overview.needs_nodata:
+            self.nodata_edit.setPlaceholderText("e.g. -32768")
+        else:
+            self.nodata_edit.clear()
+        if overview.flipped:
             self.flip_hint.setText(
-                f"{flipped} raster(s) have a positive N-S pixel size (flipped); they are "
+                f"{overview.flipped} raster(s) have a positive N-S pixel size (flipped); they are "
                 "corrected automatically on working copies."
             )
-        elif raster is not None:
-            self.flip_hint.setText("Raster orientation: north-up (no flip needed).")
         else:
             self.flip_hint.setText("")
+        self._sync_fix_enabled()
         has_lidar = inspection.lidar is not None
         self.lidar_group.setVisible(has_lidar)
         if has_lidar and inspection.lidar is not None:
@@ -311,8 +366,9 @@ class InspectPage(WizardPage):
 
     def _start_inspect(self, source_key: str, *, with_histograms: bool) -> None:
         self._populate_empty()
+        self.fixes_summary_label.setText("Inspecting source files — please wait…")
         self._set_status("Inspecting source folder…")
-        self._set_busy(True)
+        self._set_busy(True, inspecting=True)
         self.controller.start(
             lambda progress, cancel: inspect_task(
                 source_key,
@@ -361,10 +417,13 @@ class InspectPage(WizardPage):
     def _handle_inspect_outcome(self, outcome: WorkerOutcome) -> None:
         if outcome.cancelled:
             self._set_status("Inspection cancelled.")
+            self.fixes_summary_label.setText("—")
             return
         if not outcome.ok:
             self._inspected_source = None
+            self.state.inspection = None
             self.summary_label.setText("—")
+            self.fixes_summary_label.setText("—")
             self._set_status(f"Inspection failed: {outcome.error}")
             QMessageBox.warning(self, "Inspection failed", outcome.error or "Unknown error")
             return
@@ -375,7 +434,7 @@ class InspectPage(WizardPage):
         self.state.prepared = None
         self._populate_from_inspection(inspection)
         self._show_prepared()
-        self._set_status("Inspection complete. Review the fixes, then prepare the DEM.")
+        self._set_status("Inspection complete. Review the optional fixes, then prepare the DEM.")
         self.changed.emit()
 
     def _handle_prepare_outcome(self, outcome: WorkerOutcome) -> None:
@@ -399,10 +458,12 @@ class InspectPage(WizardPage):
     def _set_status(self, text: str) -> None:
         self.status_label.setText(text)
 
-    def _set_busy(self, busy: bool) -> None:
-        self.prepare_button.setEnabled(not busy)
+    def _set_busy(self, busy: bool, *, inspecting: bool = False) -> None:
+        self._busy = bool(busy)
+        self.inspect_row.setVisible(bool(busy) and inspecting)
         if not busy:
             self.progress_bar.setVisible(False)
+        self._sync_fix_enabled()
         self.busy_changed.emit(busy)
 
     # ------------------------------------------------------------------ validation

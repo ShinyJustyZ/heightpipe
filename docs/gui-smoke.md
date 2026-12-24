@@ -47,8 +47,59 @@ appears, use the page's vertical scrollbar. Menus/dialogs use the same theme.
 Known issues reported in round 2 (Windows dark-mode combo popups, spin arrows,
 Step 2 inspecting indicator, invisible unchecked checkbox/radio indicators,
 confusing "One-click fixes", Start vs Resume wording, more debug logs during
-verification) are intentionally deferred to the polishing stage and tracked in
-[`KNOWN-ISSUES.md`](KNOWN-ISSUES.md) (KI-1 … KI-8).
+verification) are tracked in [`KNOWN-ISSUES.md`](KNOWN-ISSUES.md) (KI-1 … KI-8)
+and were addressed in Stage 8 batch 1. Please verify them using the checklist
+below.
+
+## Stage 8 batch 1 verification (KI-1 … KI-8 — please verify in light AND dark mode)
+
+Reproduce with Windows **dark mode enabled and disabled**. Launch with
+`.venv\Scripts\python.exe -m heightpipe` and check:
+
+- **KI-1 (theme/popups, light + dark):** open **Tools → Settings…** and open
+  both combo-box popups (Output format, Tile resampling) — entries are readable
+  (white popup, dark text, blue selected row), not black-on-black. Check
+  `File`/`Tools`/`Help` menus, tooltips, message boxes, line edits, spin boxes,
+  disabled controls, checkboxes/radios and scrollbars (page + log pane) on
+  every step; none are blacked-out or dark-themed.
+- **KI-2 (spin arrows):** zoom (Step 3), QET1 scale/zstd level, worker
+  processes and DEM cell size spin boxes show proper up/down chevron arrows
+  (enabled and disabled), not black squares.
+- **KI-3 (Step 2 inspecting):** after **Next →** on a source folder, while the
+  summary is still loading, a prominent **"Inspecting files…"** label and
+  animated indeterminate progress bar appear under the status line, fixes are
+  disabled during inspection, and the indicator disappears when the summary
+  arrives.
+- **KI-4 (feet checkbox):** on Step 2, the **"Convert heights from feet to
+  metres (optional, × 0.3048)"** checkbox has a clearly visible empty square
+  when unchecked, and a white check mark on blue when checked (disabled state
+  readable too).
+- **KI-5 (optional fixes):** Step 2's group is titled **"Optional fixes (only if
+  something is wrong)"**, explains fixes apply only to working copies, and
+  shows either:
+  - `No fixes needed — EPSG:25833 is consistent, NoData is set, rasters are
+    north-up.` with the EPSG/NoData/flip rows hidden, or
+  - `Action needed: …` with only the relevant rows visible (try a raster with
+    missing CRS, missing NoData, or a flipped raster). The primary action
+    remains **Prepare DEM with these fixes**.
+- **KI-6 (PNG/QET1 radios):** on Step 3, both radio indicators are visible; the
+  unchecked one is an empty circle with a clear border (not vanished), and the
+  checked one shows a white dot on blue.
+- **KI-7 (Start vs Resume):** on Step 4, the buttons read **Start run** and
+  **Resume interrupted run**, the hint under them explains the difference, and
+  **Resume** is disabled until that output folder contains tiles (cancel a run
+  or complete one to see it enable). Tooltips repeat the semantics; CLI
+  `--resume` keeps the same meaning.
+- **KI-8 (verify logs/progress):** during tiling/verification the Log pane
+  shows stage transitions and INFO verify milestones (`verify: checking
+  bounds.txt`, `layout …`, `checked N/M tile(s)`, final `verify: OK …`);
+  the status line/progress bar advance during verification; the **Debug log
+  (verbose, e.g. one line per verified tile)** checkbox in the Log group adds
+  DEBUG lines (per-tile decode). On **Verify report**, **Run verification
+  again** shows a determinate percent progress bar/status instead of a stalled
+  message.
+
+Report anything that still looks wrong (with the OS mode and which screen).
 
 ## 1. Source page
 

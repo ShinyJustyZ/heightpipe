@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+from pathlib import Path
+
 from heightpipe.pipeline.inspect_stage import InputInspection
 from heightpipe.pipeline.prepare_stage import PrepareResult
 from heightpipe.util.humanize import format_bytes
@@ -11,6 +14,71 @@ KIND_LABELS = {
     "lidar": "LiDAR point cloud(s)",
     "mixed": "Raster DEM(s) + LiDAR point cloud(s)",
 }
+TILE_SUFFIXES = {".png", ".qet1"}
+
+
+@dataclass(frozen=True)
+class FixesOverview:
+    """What the optional-fixes section should show for an inspection."""
+
+    summary: str
+    needs_epsg: bool
+    needs_nodata: bool
+    flipped: int
+    has_raster: bool
+
+
+def fixes_overview(inspection: InputInspection) -> FixesOverview:
+    """Classify CRS/NoData/flip issues and build a plain-language fixes summary."""
+    needs_epsg = inspection.has_missing_crs or not inspection.crs_consistent
+    raster = inspection.raster
+    files = raster.files if raster is not None else ()
+    flipped = sum(1 for info in files if info.flipped)
+    missing_nodata = sum(1 for info in files if info.nodata is None)
+    needs_nodata = missing_nodata > 0
+    required: list[str] = []
+    auto: list[str] = []
+    details: list[str] = []
+    if needs_epsg:
+        required.append("CRS is missing or inconsistent — enter the EPSG code below")
+    elif inspection.common_epsg is not None:
+        details.append(f"EPSG:{inspection.common_epsg} is consistent")
+    else:
+        details.append("CRS is set")
+    if needs_nodata:
+        required.append(f"NoData is missing on {missing_nodata} file(s) — set an override below")
+    elif raster is not None:
+        details.append("NoData is set")
+        if flipped == 0:
+            details.append("rasters are north-up")
+    if flipped:
+        auto.append(f"{flipped} flipped raster(s) will be corrected automatically")
+    if required:
+        summary = "Action needed: " + "; ".join(required) + "."
+        if auto:
+            summary += " Also: " + "; ".join(auto) + "."
+    elif auto:
+        summary = "Fixes applied automatically on working copies: " + "; ".join(auto) + "."
+    else:
+        summary = "No fixes needed — " + ", ".join(details) + "."
+    return FixesOverview(
+        summary=summary,
+        needs_epsg=needs_epsg,
+        needs_nodata=needs_nodata,
+        flipped=flipped,
+        has_raster=raster is not None,
+    )
+
+
+def dataset_has_tiles(dataset_dir: Path | str, zoom: int | None = None) -> bool:
+    """True when the output folder already contains PNG/QET1 tiles for this dataset/zoom."""
+    root = Path(dataset_dir)
+    search = root / str(zoom) if zoom is not None else root
+    if not search.is_dir():
+        return False
+    return any(
+        path.is_file() and path.suffix.lower() in TILE_SUFFIXES for path in search.rglob("*")
+    )
 
 
 def _crs_summary(inspection: InputInspection) -> str:

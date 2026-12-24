@@ -9,6 +9,11 @@ a regression note to `docs/STATUS.md`).
 
 Status legend: `[ ]` open · `[x]` fixed and verified.
 
+> **Stage 8 batch 1 status (KI-1 … KI-8):** fixes are implemented and pass
+> automated + offscreen checks; boxes stay `[ ]` until the user verifies them
+> on-screen in both Windows light and dark mode (see `docs/gui-smoke.md` →
+> "Stage 8 batch 1 verification"). Details: `docs/STATUS.md` (Stage 8 log).
+
 ## Deferred issues (Stage 5 review round 2)
 
 ### KI-1 — Windows dark mode: combo-box popups are black-on-black
@@ -27,6 +32,10 @@ Status legend: `[ ]` open · `[x]` fixed and verified.
   follows `QStyleHints.colorScheme()` and applies matching palettes to all
   widgets/popups. Verify Settings dialog combos, menus, dialogs, line edits,
   spin boxes and scrollbars in both OS modes.
+- **Also reported (Stage 6–7 review):** blacked-out menu entries appear
+  throughout the app (seems mostly universal), and the scrollbar is dark too.
+  Treat the theme/palette fix as an app-wide pass, not only the Settings
+  dialog.
 
 ### KI-2 — Spin-box up/down arrows render as black squares
 - **Area:** all integer spin boxes (zoom level, QET1 scale, zstd level, worker
@@ -105,11 +114,83 @@ Status legend: `[ ]` open · `[x]` fixed and verified.
   feedback during verify and whether debug-level logging should be exposed in
   the GUI (e.g. a "Debug log" toggle or more INFO logs).
 
+## Deferred issues (Stage 6–7 review)
+
+### KI-9 — Map: show the bounding box of the read source tiles before processing
+- **Area:** dataset/preview map widgets (before a run starts; also check the
+  Step 6 maps).
+- **Reported:** it would be great if a map displayed the bounding box before
+  processing somewhere, so the user knows the tiles were read correctly.
+- **Expected:** draw the source dataset footprint/bounding box (and per-tile
+  extents if available) on the preview map before processing, clearly labelled
+  with the bounds, so a wrong/missing tile is obvious up front.
+
+### KI-10 — All maps should have some kind of basemap
+- **Area:** every map view in the GUI (dataset preview map, Step 6 maps,
+  cross-section/profile map).
+- **Reported:** it would be amazing for all the maps to have some kind of
+  basemap.
+- **Expected:** an optional/toggleable basemap layer (OSM/topo-style or an
+  offline-friendly alternative) with proper attribution, zoom/pan support, and
+  a graceful no-network fallback (plain grid/background) when offline.
+
+### KI-11 — Top dataset map: allow zooming or combine the maps
+- **Area:** Step 6 maps (top dataset map + the second/comparison map).
+- **Reported:** it would be very nice to be able to zoom into the top dataset
+  map as well — or, if possible, combine both maps somehow.
+- **Expected:** enable pan/zoom on the top dataset map, or offer a single
+  combined map view with both datasets (overlay/toggle/layer switch) while
+  keeping the side-by-side comparison usable.
+
+### KI-12 — Cross-section profile: hover readout on chart and map
+- **Area:** cross-section profile chart and its linked map view.
+- **Reported:** when hovering in the cross-section profile, it should display
+  the point on the map and also the height at that hover point.
+- **Expected:** hover over the profile shows a marker/vertical guide, a
+  synchronised point marker on the map, and a tooltip/readout with the
+  elevation (and distance/coordinate if available).
+
+### KI-13 — Step 6: allow sorting by "OK" tiles
+- **Area:** Step 6 results table/list (verify/summary view).
+- **Reported:** in Step 6 it would be nice to be able to sort by "ok" tiles as
+  well.
+- **Expected:** make the OK tile count column sortable like the existing
+  columns (and keep the sort stable/ascending-descending consistent).
+
+### KI-14 — Step 6: pressing Verify again freezes the app
+- **Area:** Step 6 "Verify again" action / verification worker + progress
+  handling in the GUI.
+- **Reported:** pressing verify again seems to start the progress bar, but
+  after a minute or two the whole application freezes. No errors; Windows
+  reports "not responding". Task manager shows the app at 8.2% CPU, ~130 MB
+  memory stable, 0 MB/s disk. Repro: verify once successfully, then press
+  Verify again.
+- **Expected:** re-running verification must stay off the GUI thread, cleanly
+  finish/cancel any previous worker, and not deadlock/queue another worker or
+  flood signals. The app must remain responsive with progress and logs
+  updating; check for blocking joins/locks or missing thread cleanup on
+  re-verify and add a regression test / manual re-verify smoke step.
+
+### KI-15 — LiDAR data has not been tested yet on real datasets
+- **Area:** LiDAR pipeline (`lidar/` discovery, classification, CloudCompare/
+  PDAL hooks, rasterisation, tuning; CLI and GUI).
+- **Reported:** LiDAR data has not been tested yet on real datasets.
+- **Expected:** run the LiDAR path end-to-end on at least one real LAS/LAZ
+  dataset (both classified and, if available, unclassified with
+  CloudCompare/PDAL), verify the rasterised DEM, tiling output and bounds
+  against a known-good reference, and record the results/limitations in
+  `docs/STATUS.md`.
+
 ## Notes for the polishing pass
 - Reproduce with Windows dark mode enabled AND disabled; keep
   `QT_QPA_PLATFORM=offscreen` + `QT_QPA_FONTDIR=C:\Windows\Fonts` screenshot
   checks for light mode, and manually verify dark mode on screen.
 - Likely shared root causes: hard-coded light QSS colors vs the Windows dark
   palette on unstyled subcontrols/popups (KI-1, KI-2, KI-4, KI-6).
+- KI-10 (basemaps): confirm with the user whether an online tile provider is
+  acceptable (attribution + rate limits) or if a bundled offline basemap /
+  plain-grid fallback is preferred.
+- KI-14 (re-verify freeze): run the real-data PNG smoke (see `AGENTS.md`),
+  then press Verify again from the Step 6 page to reproduce and verify the fix.
 - After fixing, update `docs/gui-smoke.md` checklist, `docs/STATUS.md`
   (decisions + review log) and commit with a Stage 5/Stage 8 polish message.

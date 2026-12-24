@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import time
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (
+    QCheckBox,
     QGroupBox,
     QHBoxLayout,
     QLabel,
@@ -18,7 +19,7 @@ from PySide6.QtWidgets import (
 )
 
 from heightpipe.core.errors import HeightPipeError
-from heightpipe.gui.formatting import summarize_run_result
+from heightpipe.gui.formatting import dataset_has_tiles, summarize_run_result
 from heightpipe.gui.pages.base import WizardPage
 from heightpipe.gui.state import WizardState
 from heightpipe.gui.widgets.wrapping import scroll_into_view
@@ -29,6 +30,7 @@ from heightpipe.gui.workers import (
     format_progress,
     overall_percent,
     run_task,
+    stage_label,
 )
 from heightpipe.pipeline.planning import estimate_plan
 from heightpipe.util.humanize import format_bytes, format_duration
@@ -36,6 +38,8 @@ from heightpipe.util.humanize import format_bytes, format_duration
 
 class RunPage(WizardPage):
     """Starts the background run, shows progress/ETA/failures/log and supports cancel/resume."""
+
+    debug_toggled = Signal(bool)
 
     def __init__(self, state: WizardState, parent: QWidget | None = None) -> None:
         super().__init__(state, parent)
@@ -47,6 +51,7 @@ class RunPage(WizardPage):
         self._last_tile_done = 0
         self._last_tile_total = 0
         self._percent = 0
+        self._last_stage: str | None = None
         self.timer = QTimer(self)
         self.timer.setInterval(500)
         self.timer.timeout.connect(self._update_clock)
@@ -94,10 +99,17 @@ class RunPage(WizardPage):
         layout.addLayout(clock_row)
 
         buttons = QHBoxLayout()
-        self.start_button = QPushButton("Start")
+        self.start_button = QPushButton("Start run")
         self.start_button.setObjectName("primaryButton")
+        self.start_button.setToolTip(
+            "Start run: renders every planned tile fresh (overwrites existing tiles)."
+        )
         self.start_button.clicked.connect(lambda: self._start(resume=False))
-        self.resume_button = QPushButton("Resume (skip valid tiles)")
+        self.resume_button = QPushButton("Resume interrupted run")
+        self.resume_button.setToolTip(
+            "Resume interrupted run: keeps existing valid tiles and only renders missing or "
+            "invalid ones (same as CLI --resume)."
+        )
         self.resume_button.clicked.connect(lambda: self._start(resume=True))
         self.cancel_button = QPushButton("Cancel")
         self.cancel_button.clicked.connect(self._cancel)
@@ -106,6 +118,14 @@ class RunPage(WizardPage):
         buttons.addWidget(self.cancel_button)
         buttons.addStretch(1)
         layout.addLayout(buttons)
+        self.resume_hint = QLabel(
+            "Start run renders every tile fresh. Resume interrupted run keeps existing valid "
+            "tiles and only renders missing or invalid ones — it becomes available once this "
+            "output folder contains tiles."
+        )
+        self.resume_hint.setObjectName("hintLabel")
+        self.resume_hint.setWordWrap(True)
+        layout.addWidget(self.resume_hint)
 
         self.result_group = QGroupBox("Result")
         result_layout = QVBoxLayout(self.result_group)
@@ -127,6 +147,16 @@ class RunPage(WizardPage):
 
         log_group = QGroupBox("Log")
         log_layout = QVBoxLayout(log_group)
+        log_controls = QHBoxLayout()
+        self.debug_check = QCheckBox("Debug log (verbose, e.g. one line per verified tile)")
+        self.debug_check.setToolTip(
+            "Show DEBUG-level messages in the log pane while tasks run. Useful for seeing "
+            "exactly what verification is doing."
+        )
+        self.debug_check.toggled.connect(self.debug_toggled.emit)
+        log_controls.addStretch(1)
+        log_controls.addWidget(self.debug_check)
+        log_layout.addLayout(log_controls)
         self.log_view = QPlainTextEdit()
         self.log_view.setReadOnly(True)
         self.log_view.setFixedHeight(155)
@@ -167,10 +197,20 @@ class RunPage(WizardPage):
             self.elapsed_label.setText("Elapsed: 0.0s")
             self.eta_label.setText("ETA: --")
 
+    def _existing_tiles(self) -> bool:
+        prepared = self.state.prepared
+        zoom = self.state.zoom
+        if zoom is None and prepared is not None:
+            zoom = prepared.zoom
+        try:
+            return dataset_has_tiles(self.state.dataset_dir(), zoom)
+        except (ValueError, OSError):
+            return False
+
     def _sync_buttons(self, *, running: bool) -> None:
         ready = self.state.prepared is not None and self.state.source_dir is not None
         self.start_button.setEnabled(ready and not running)
-        self.resume_button.setEnabled(ready and not running)
+        self.resume_button.setEnabled(ready and not running and self._existing_tiles())
         self.cancel_button.setEnabled(running)
 
     # ------------------------------------------------------------------ run lifecycle
@@ -199,6 +239,7 @@ class RunPage(WizardPage):
         self._tile_started_at = None
         self._last_tile_done = 0
         self._last_tile_total = 0
+        self._last_stage = None
         self.status_label.setText("Starting…")
         self._log_gui(
             f"Starting run: {request.name} ({request.settings.output_format.upper()}, "
@@ -224,6 +265,9 @@ class RunPage(WizardPage):
         self._percent = max(self._percent, overall_percent(event))
         self.progress_bar.setValue(self._percent)
         self.status_label.setText(format_progress(event))
+        if event.stage != self._last_stage:
+            self._last_stage = event.stage
+            self._log_gui(f"{stage_label(event.stage)} — {format_progress(event)}")
         if event.stage == "tile":
             if self._tile_started_at is None:
                 self._tile_started_at = time.monotonic()

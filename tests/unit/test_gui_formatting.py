@@ -3,7 +3,10 @@
 from pathlib import Path
 from types import SimpleNamespace
 
+from heightpipe.geo.inspect import DatasetInspection, RasterInfo
 from heightpipe.gui.formatting import (
+    dataset_has_tiles,
+    fixes_overview,
     inspection_file_rows,
     summarize_inspection,
     summarize_prepared,
@@ -159,3 +162,68 @@ def test_summarize_run_result_with_failures_and_verify():
     assert "failed 1/2: overflow 9000..9500" in text
     assert "Verify: OK" in text and "QET1 max error: 0.1000 m" in text
     assert "Note: note" in text
+
+
+def _raster_info(tmp_path: Path, *, epsg: int | None, nodata: float | None, flipped: bool):
+    return RasterInfo(
+        path=tmp_path / "dem.tif",
+        driver="GTiff",
+        width=16,
+        height=16,
+        bands=1,
+        dtype="Float32",
+        crs_present=epsg is not None,
+        epsg=epsg,
+        pixel_size_x=1.0,
+        pixel_size_y=-1.0 if not flipped else 1.0,
+        flipped=flipped,
+        nodata=nodata,
+        min_value=0.0,
+        max_value=10.0,
+    )
+
+
+def _raster_inspection(tmp_path: Path, info: RasterInfo) -> InputInspection:
+    dataset = DatasetInspection(
+        source_dir=tmp_path,
+        files=(info,),
+        common_epsg=info.epsg,
+        crs_consistent=info.epsg is not None,
+        has_missing_crs=info.epsg is None,
+        resolution=1.0,
+        extent=(0.0, 0.0, 16.0, 16.0),
+        min_value=0.0,
+        max_value=10.0,
+    )
+    return InputInspection(source_dir=tmp_path, raster=dataset, lidar=None)
+
+
+def test_fixes_overview_clean_and_problem_cases(tmp_path):
+    clean = _raster_inspection(
+        tmp_path, _raster_info(tmp_path, epsg=25833, nodata=-32768.0, flipped=False)
+    )
+    clean_overview = fixes_overview(clean)
+    assert "No fixes needed" in clean_overview.summary
+    assert "EPSG:25833" in clean_overview.summary and "north-up" in clean_overview.summary
+    assert not clean_overview.needs_epsg and not clean_overview.needs_nodata
+    assert clean_overview.flipped == 0 and clean_overview.has_raster
+
+    problems = _raster_inspection(
+        tmp_path, _raster_info(tmp_path, epsg=None, nodata=None, flipped=True)
+    )
+    problem_overview = fixes_overview(problems)
+    assert "Action needed" in problem_overview.summary
+    assert "EPSG" in problem_overview.summary and "NoData" in problem_overview.summary
+    assert "flipped" in problem_overview.summary.lower()
+    assert problem_overview.needs_epsg and problem_overview.needs_nodata
+    assert problem_overview.flipped == 1
+
+
+def test_dataset_has_tiles_detects_existing_output(tmp_path):
+    assert not dataset_has_tiles(tmp_path / "out", 16)
+    tile = tmp_path / "out" / "16" / "1" / "2.png"
+    tile.parent.mkdir(parents=True)
+    tile.write_bytes(b"x")
+    assert dataset_has_tiles(tmp_path / "out", 16)
+    assert not dataset_has_tiles(tmp_path / "out", 15)
+    assert dataset_has_tiles(tmp_path / "out", None)

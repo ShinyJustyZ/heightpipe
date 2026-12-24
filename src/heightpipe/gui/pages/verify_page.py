@@ -33,7 +33,7 @@ from heightpipe.gui.controllers.verify_controller import (
 from heightpipe.gui.pages.base import WizardPage
 from heightpipe.gui.state import WizardState
 from heightpipe.gui.widgets.wrapping import relayout
-from heightpipe.gui.workers import TaskController, WorkerOutcome, format_progress
+from heightpipe.gui.workers import TaskController, WorkerOutcome, format_progress, progress_percent
 from heightpipe.pipeline.verify_stage import VerifyReport
 
 
@@ -68,7 +68,9 @@ class VerifyPage(WizardPage):
         self.run_button.setObjectName("primaryButton")
         self.run_button.clicked.connect(self._run_verify)
         self.verify_progress = QProgressBar()
-        self.verify_progress.setRange(0, 0)
+        self.verify_progress.setRange(0, 100)
+        self.verify_progress.setValue(0)
+        self.verify_progress.setFormat("%p%")
         self.verify_progress.setMaximumWidth(180)
         self.verify_progress.setVisible(False)
         self.status_label = QLabel("No verification report yet.")
@@ -269,6 +271,7 @@ class VerifyPage(WizardPage):
                 self, "Cannot verify", "Prepare a DEM and run the pipeline before verifying."
             )
             return
+        self.verify_progress.setValue(0)
         self.status_label.setText("Starting verification…")
         self._sync_buttons(busy=True)
         self.busy_changed.emit(True)
@@ -278,6 +281,8 @@ class VerifyPage(WizardPage):
         )
 
     def _on_progress(self, event: object) -> None:
+        if event.total > 0:
+            self.verify_progress.setValue(progress_percent(event))
         self.status_label.setText(format_progress(event))
 
     def _on_outcome(self, outcome: WorkerOutcome) -> None:

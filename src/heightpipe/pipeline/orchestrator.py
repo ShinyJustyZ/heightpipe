@@ -149,7 +149,13 @@ def run_pipeline(
         return result
     emit_progress(progress, STAGE_NAME, 3, 4, "verify")
     report = verify_dataset(
-        out_dataset, plan, settings.output_format, settings, source_path=prepared.dem_vrt
+        out_dataset,
+        plan,
+        settings.output_format,
+        settings,
+        source_path=prepared.dem_vrt,
+        progress=progress,
+        cancel_token=cancel_token,
     )
     result.verify = report
     result.ok = report.ok
