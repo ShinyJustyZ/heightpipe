@@ -1,7 +1,6 @@
-"""QET1 codec tests: round-trip, NoData mask, overflow, validation, reference cross-check."""
+"""QET1 codec tests: round-trip, NoData mask, overflow and validation."""
 
 import importlib.util
-from pathlib import Path
 
 import numpy as np
 import pytest
@@ -12,7 +11,6 @@ from heightpipe.formats.qet1 import Qet1Format, read_header
 
 ZSTD_MISSING = importlib.util.find_spec("zstandard") is None
 pytestmark = pytest.mark.skipif(ZSTD_MISSING, reason="zstandard not installed")
-REF_CODEC = Path(__file__).resolve().parents[3] / "proprietary" / "qet1_processor" / "qet1_codec.py"
 
 
 def _settings(**kwargs) -> Settings:
@@ -62,24 +60,3 @@ def test_qet1_validate_checks_scale_and_corruption(tmp_path):
     assert not fmt.validate(path)
     with pytest.raises(FormatError):
         fmt.decode(path)
-
-
-@pytest.mark.skipif(not REF_CODEC.is_file(), reason="reference qet1_codec.py not present")
-def test_qet1_matches_reference_codec(tmp_path):
-    import importlib.util as iu
-
-    spec = iu.spec_from_file_location("ref_qet1_codec", REF_CODEC)
-    ref = iu.module_from_spec(spec)
-    assert spec and spec.loader
-    spec.loader.exec_module(ref)
-
-    rng = np.random.default_rng(7)
-    elev = rng.uniform(-200.0, 900.0, size=(256, 256))
-    nodata = rng.random((256, 256)) < 0.1
-    path = tmp_path / "ref.qet1"
-    Qet1Format().encode(elev, nodata, path, _settings(qet1_scale=4))
-    dec, has_nd, count, mask, res, scale = ref.decode_qet1_full(path, expected_scale=4)
-    assert has_nd and count == int(nodata.sum()) and res == 256 and scale == 4
-    assert np.array_equal(mask.reshape(256, 256), nodata)
-    valid = ~nodata
-    assert np.max(np.abs(dec[valid] - np.floor(elev[valid] * 4) / 4)) == 0

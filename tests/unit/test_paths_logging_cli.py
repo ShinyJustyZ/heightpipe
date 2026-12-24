@@ -33,7 +33,7 @@ def test_paths_reject_bad_names_and_indices():
         paths.tile_path("out/Malta", 16, -1, 0, "png")
     with pytest.raises(ValueError):
         paths.zoom_dir("out/Malta", -1)
-    assert paths.validate_dataset_name("Kuopio") == "Kuopio"
+    assert paths.validate_dataset_name("MyTerrain") == "MyTerrain"
     for bad in ("", " bad", "a:b", "a?b", "."):
         with pytest.raises(ValueError):
             paths.validate_dataset_name(bad)

@@ -1,4 +1,4 @@
-"""Write/parse <out>/<DatasetName>/bounds.txt in the Pterodactyl-compatible format."""
+"""Write/parse <out>/<DatasetName>/bounds.txt for Terra++ / TerraPlusMinus datasets."""
 
 from __future__ import annotations
 

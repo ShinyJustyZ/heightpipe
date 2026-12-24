@@ -1,4 +1,4 @@
-"""bounds.txt writer/parser tests including Pterodactyl-compatible sample text."""
+"""bounds.txt writer/parser tests including a Terra++ / TerraPlusMinus sample text."""
 
 import pytest
 

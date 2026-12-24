@@ -32,7 +32,7 @@ def _make_source(make_geotiff, root, values=None, name="source"):
 
 
 def _mock_processor_discovery(folder):
-    """Mirror process_pterodactyl_qet1 folder/bounds/zoom discovery rules."""
+    """Mirror the downstream folder/bounds/zoom discovery rules."""
     txts = sorted(p for p in folder.glob("*.txt") if p.is_file())
     assert len(txts) == 1, "processor expects exactly one .txt bounds file"
     content = txts[0].read_text(encoding="utf-8-sig").strip()

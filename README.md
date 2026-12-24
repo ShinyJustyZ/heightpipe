@@ -1,197 +1,261 @@
 # HeightPipe
 
-HeightPipe is a PySide6 desktop app plus a headless Python core that turns raw
-height data (GeoTIFF/IMG rasters and classified LiDAR LAS/LAZ; XYZ/ASC/TIN
-sources are planned) into web-mercator elevation tiles and a bounds file for
-Terra++ / TerraPlusMinus custom terrain datasets.
+HeightPipe turns raw elevation data into web-mercator terrain tiles and a
+`bounds.txt` file for **Terra++ / TerraPlusMinus** custom terrain datasets. It
+comes with a desktop wizard (PySide6) and a headless command-line interface
+built on the same Python core.
 
-- **Default output:** Terrarium RGBA PNG tiles (256×256, XYZ) — natively
-  supported by TerraPlusMinus, TerraPlusPlus and other standard tools.
-- **Advanced, hidden-by-default output:** QET1 binary tiles (zstd-compressed
-  int16 deltas; requires `zstandard` + `numpy`). QET1 is a custom format that
-  needs a custom loader — it does **not** work on regular/official T+- builds;
-  the app developer Shiny provides custom T+- builds that bundle the loader.
-  Enable **Settings → Advanced formats → Show advanced QET1 format** to reveal
-  QET1 in the GUI. Preview, resume, validation and verification work for both
-  formats, and the CLI still accepts `--format qet1` directly.
-- **Never touches `heights.json` / `heights.json5`** — outputs are tiles +
-  `bounds.txt` in the layout the Pterodactyl processor already consumes.
+- **Inputs:** GeoTIFF / IMG elevation rasters and classified LiDAR LAS/LAZ.
+- **Default output:** 256×256 XYZ **Terrarium PNG** tiles, understood by
+  TerraPlusMinus, TerraPlusPlus and other standard terrain tools.
+- **Optional output:** compact **QET1** binary tiles (advanced, opt-in; needs
+  `zstandard` and a matching loader in the terrain client).
+- **Safe by design:** source files are never modified, and only tiles and
+  `bounds.txt` are written — no server or terrain config files are touched.
 
-```
-<out>/<DatasetName>/
-  bounds.txt          # minX: ..., minZ: ..., maxX: ..., maxZ: ...  (EPSG:4326)
-  <zoom>/<x>/<y>.png  # default; <y>.qet1 only with advanced QET1 / CLI qet1
-```
+**New here?** Follow the step-by-step [Quick Start guide](QUICKSTART.md) —
+including double-click launchers for Windows and how to build a standalone
+`HeightPipe.exe`. Prebuilt Windows packages are published on the
+[Releases page](https://github.com/ShinyJustyZ/heightpipe/releases/latest).
 
-## Quickstart
+## AI-assisted development
 
-Requirements: Python 3.11+ (3.12 recommended), the GDAL Python bindings
-(`osgeo`), `numpy`, `Pillow`; optional extras: `zstandard` (QET1), `PySide6`
-(GUI), `laspy` + `lazrs` + `requests` (LiDAR).
+HeightPipe was built with heavy use of agentic AI coding assistants for
+implementation, tests and documentation. All AI-assisted work was directed,
+reviewed, supervised and tested by the developer (Shiny), who is the maintainer
+responsible for the project and its releases. AI assistance does not change how
+contributions and bug reports are handled — please review code and test changes
+as usual.
+
+## Features
+
+- **Raster inspection and fixes** on working copies: detect missing CRS,
+  set/override NoData, repair vertically flipped rasters, convert feet to
+  metres.
+- **LiDAR support:** read classified LAS/LAZ with `laspy`, pick ground
+  classification codes, rasterise ground points into a DEM, and compare ground
+  filter settings on a sample area. Optional CloudCompare / PDAL cloth-filter
+  backends are supported for unclassified clouds.
+- **Parallel, resumable tiling:** write tiles atomically, skip empty
+  (all-NoData) tiles, and resume interrupted runs by validating existing tiles
+  rather than trusting file existence.
+- **Built-in validation and verification:** check bounds, folder layout,
+  missing/corrupt tiles and tile decodes, and optionally sample the source DEM
+  to report elevation round-trip error.
+- **Desktop wizard:** guided Source → Inspect & fixes → optional LiDAR tuning
+  → Zoom & format → Run → Preview & map → Verify report flow, with a pan/zoom
+  footprint and tile map, tile preview, hillshade elevation legend,
+  cross-section profile chart, sortable per-tile verification table and an
+  optional OpenStreetMap basemap (cached locally, plain-grid fallback offline).
+
+## Requirements
+
+| Piece | Requirement |
+|-------|-------------|
+| Python | 3.11 or newer (3.12 recommended) |
+| Base packages | `numpy`, `Pillow` |
+| GDAL | Python bindings (`osgeo`), installed separately (see below) |
+| Optional: GUI | `PySide6` (extra `gui`) |
+| Optional: QET1 | `zstandard` (extra `qet1`) |
+| Optional: LiDAR | `laspy`, `lazrs`, `requests` (extra `lidar`) |
+| Optional: development | `pytest`, `ruff` (extra `dev`) |
+
+GDAL is not listed in `pyproject.toml` because it needs matching system
+libraries. On Windows, install a matching wheel from
+[cgohlke/geospatial-wheels](https://github.com/cgohlke/geospatial-wheels/releases)
+or use conda-forge; on Linux, use your distribution's `gdal` / `libgdal-dev`
+packages or conda-forge. See [`docs/PACKAGING.md`](docs/PACKAGING.md) for
+details.
+
+## Installation
+
+Clone the repository and install it into a virtual environment. Python 3.11+
+and pip are all you need — [uv](https://docs.astral.sh/uv/) is optional and
+only a faster alternative.
+
+With standard Python (works everywhere):
 
 ```powershell
-# One-time setup from the repo root (uv recommended; the system Python may be too old)
-uv venv --python 3.12
-uv pip install -e ".[qet1,gui,lidar,dev]" gdal
-# If pip/uv has no GDAL wheel for your platform, see docs/PACKAGING.md
-# (conda-forge / OSGeo4W / cgohlke wheels on Windows).
+py -3.12 -m venv .venv
+.venv\Scripts\python.exe -m pip install -e ".[qet1,gui,lidar,dev]" gdal
 ```
 
-Windows note: `gdal` on PyPI may only ship an sdist that needs MSVC. Install the
-matching cp3xx wheel from
-[github.com/cgohlke/geospatial-wheels/releases](https://github.com/cgohlke/geospatial-wheels/releases),
-or use conda-forge (`conda install -c conda-forge python=3.12 gdal`). Do not
-use the OSGeo4W/QGIS Python for the rest of the environment.
+Or with uv:
 
-### Run the desktop app
+```powershell
+uv venv --python 3.12
+uv pip install -e ".[qet1,gui,lidar,dev]" gdal
+```
+
+Without the optional pieces, install just the extras you need, for example a
+headless LiDAR + QET1 setup:
+
+```powershell
+.venv\Scripts\python.exe -m pip install -e ".[qet1,lidar]" gdal
+```
+
+On Windows, `Setup Windows.bat` does exactly this automatically: it uses `uv`
+when available and otherwise falls back to your installed Python 3.11+ (`py`
+or `python`). If PyPI has no GDAL wheel for the machine, the setup script
+automatically downloads a matching wheel from
+[cgohlke/geospatial-wheels](https://github.com/cgohlke/geospatial-wheels/releases).
+
+If pip/uv cannot find a GDAL wheel for your platform, install GDAL from
+conda-forge (`conda install -c conda-forge python=3.12 gdal`) or install a
+matching prebuilt wheel before the line above.
+
+## Desktop app
+
+On Windows, after the one-time setup you can simply double-click
+**`Start HeightPipe.bat`** in the repository folder (run `Setup Windows.bat`
+first if you have not set up the environment yet). From a terminal:
 
 ```powershell
 .venv\Scripts\python.exe -m heightpipe
 ```
 
-The wizard walks through **Source → Inspect & fixes → optional LiDAR tuning →
-Zoom & format → Run → Preview & map → Verify report**:
+After a normal install, the `heightpipe` command starts the GUI as well. The
+wizard walks through:
 
-1. Pick a source folder, dataset name and output folder.
-2. Check the inspection summary and source footprint map; apply optional fixes
-   (EPSG, NoData, flip, feet→metres, LiDAR ground filter) on working copies
-   only, then **Prepare DEM**.
-3. Review the planned tile grid + bounds on the pre-run map, choose zoom and
-   output format (Terrarium PNG by default; QET1 appears only after enabling
-   **Show advanced QET1 format** in Settings), then **Start run** (fresh) or
-   **Resume interrupted run** (valid existing tiles are reused). With the opt-in
-   off, the wizard shows no QET1 cards, controls, hints or `.qet1` paths.
-4. Step 4 lets you choose how much **post-run verification** runs (Full, Fast
-   or Skip).
-5. Preview tiles on the pan/zoom map, draw cross-section profiles and hover the
-   chart to read elevations while the linked point is marked on the tile. The
-   map views have an optional online basemap (OpenStreetMap by default; tile
-   URL, attribution and report-issue link are configurable in Settings).
-   Cached tiles honour Cache-Control/Expires (7-day default when absent) and
-   expired tiles are revalidated with conditional requests; the cache is kept
-   per provider host. The attribution is a clickable credit to the OSM
-   copyright page plus a "Report a map issue" link; plain-grid fallback offline;
-   `HEIGHTPIPE_BASEMAP=off` disables fetching.
-6. The Verify report page shows the report, bounds.txt (copy button), and a
-   sortable per-tile browser; **Run verification again** re-verifies at any
-   time in full mode without freezing the UI.
+1. **Source** — choose a source folder, dataset name and output folder.
+2. **Inspect & fixes** — review the detected CRS, pixel size, NoData and source
+   footprint; apply optional fixes to working copies, then **Prepare DEM**.
+3. **LiDAR tuning** *(only for LAS/LAZ inputs)* — pick ground classes or an
+   external cloth filter, compare settings on a sample area and use the result
+   for the preparation.
+4. **Zoom & format** — review the planned tile grid and bounds, choose the zoom
+   level and output format (Terrarium PNG by default), then **Start run** or
+   **Resume interrupted run**.
+5. **Run** — run tiling with progress, ETA and log output. Choose how much
+   post-run verification to run: **Full**, **Fast** or **Skip**.
+6. **Preview & map** — browse tiles on the map, inspect a tile with its
+   elevation legend, and draw cross-section profiles whose hover readout is
+   synchronised with the tile view.
+7. **Verify report** — read the verification summary, copy `bounds.txt`, and
+   browse/sort per-tile results. Verification can be run again at any time.
 
-Manual checklist: [`docs/gui-smoke.md`](docs/gui-smoke.md).
+Settings (output format, workers, verification mode, basemap provider and
+opacity, etc.) are stored in a per-user config folder and can be changed from
+**Settings**. Map views use OpenStreetMap raster tiles when online and fall
+back to a plain grid offline; cached tiles are revalidated using the server's
+cache headers. Set `HEIGHTPIPE_BASEMAP=off` to disable basemap fetching.
 
-### Headless CLI
+### Advanced QET1 format
+
+QET1 is a compact binary tile format. It is **not** readable by official
+TerraPlusMinus builds: it needs a custom loader in the terrain client (for
+example custom TerraPlusMinus builds that bundle the QET1 loader). For maximum
+compatibility, use the default Terrarium PNG format.
+
+To enable QET1 in the GUI, turn on **Settings → Advanced formats → Show advanced
+QET1 format**. Preview, resume, validation and verification work for both
+formats, and the CLI always accepts `--format qet1` directly. Use a separate
+dataset name for each format — tiles in one dataset folder must all be `.png`
+or all `.qet1`.
+
+## Command line
+
+The headless CLI lives in `heightpipe.cli`:
 
 ```powershell
+# Show all commands and flags
+.venv\Scripts\python.exe -m heightpipe.cli --help
+
 # Inspect a source folder (rasters and/or LiDAR)
 .venv\Scripts\python.exe -m heightpipe.cli inspect --source .\data\my_source
 
 # One-shot run: prepare -> tile -> bounds.txt -> verify
 .venv\Scripts\python.exe -m heightpipe.cli run --source .\data\my_source --out out --name MyDataset --format png --workers 8
 
-# QET1 from the CLI (advanced/custom-loader format; use a separate --name)
-.venv\Scripts\python.exe -m heightpipe.cli run --source .\data\my_source --out out --name MyDatasetQ --format qet1 --scale 4 --workers 8
-
-# Verify an existing dataset later (bounds/layout/decode; add --source for round-trip error)
+# Verify an existing dataset without source sampling
 .venv\Scripts\python.exe -m heightpipe.cli verify --dataset out\MyDataset --format png --zoom 16
+
+# QET1 output (separate dataset name)
+.venv\Scripts\python.exe -m heightpipe.cli run --source .\data\my_source --out out --name MyDatasetQ --format qet1 --scale 4 --workers 8
 ```
 
-Useful `run` flags: `--zoom`, `--scale` (QET1), `--zstd-level` (1–22, default
-3), `--resampling`, `--resume`, `--verify-mode full|fast|skip`, `--no-verify`,
-`--dry-run`, `--epsg`, `--nodata`, `--feet`, LiDAR flags (`--lidar-codes 2`,
-`--lidar-engine laspy|cloudcompare-csf|pdal-csf`, …), `--json`.
-`tile` and `prepare` remain available as separate steps.
+The `run` command accepts, among others:
 
-## PNG vs QET1 — which to use?
+- `--zoom` (default: suggested from the source resolution)
+- `--format png|qet1`, `--scale` (QET1 precision, default 4), `--zstd-level`
+  (1–22, default 3)
+- `--resampling` (`near` default, `bilinear`, `cubic`, `lanczos`, `average`)
+- `--resume`, `--workers`, `--dry-run`, `--json`
+- `--epsg`, `--nodata`, `--feet`
+- `--verify-mode full|fast|skip` (or `--no-verify`)
+- LiDAR options such as `--lidar-codes 2` and
+  `--lidar-engine laspy|cloudcompare-csf|pdal-csf`
+
+`prepare` and `tile` are also available as separate steps if you want to
+inspect or reuse the intermediate working DEM.
+
+## Output layout
+
+```
+<out>/<DatasetName>/
+  bounds.txt          # minX: ..., minZ: ..., maxX: ..., maxZ: ...  (WGS84 / EPSG:4326)
+  <zoom>/<x>/<y>.png  # default Terrarium PNG tiles
+  <zoom>/<x>/<y>.qet1 # only with advanced QET1 output
+```
+
+- `bounds.txt` is a single line of comma-separated `key: value` pairs in
+  WGS84. It is written only after tiling succeeds.
+- Empty (all-NoData) tiles are skipped.
+- Intermediate work files live in `<out>/.heightpipe/<name>/` and are not part
+  of the dataset output.
+- Terra++ / TerraPlusMinus reads a dataset from a folder containing one bounds
+  `.txt` file, a numeric zoom folder and `<x>/<y>.<ext>` tiles.
+
+## PNG vs QET1
 
 | | Terrarium PNG (default) | QET1 (advanced, opt-in) |
 |---|---|---|
-| Compatibility | Natively supported by TerraPlusMinus, TerraPlusPlus and other standard tools | Custom format that needs a custom loader; works only in Shiny's custom T+- builds that bundle the loader — **not** in official T+- builds |
-| Availability | Always (Pillow) | Enable **Settings → Show advanced QET1 format**; needs optional `zstandard` |
-| Tile size | 256×256 RGBA | 256×256 int16 deltas + NoData bitmask |
-| Precision | 1/256 m ≈ 0.0039 m quantization | `1/scale` m (scale 4 = 0.25 m) |
+| Compatibility | Standard terrain tools (TerraPlusMinus, TerraPlusPlus, …) | Needs a custom loader in the terrain client; not official TerraPlusMinus builds |
+| Availability | Always (Pillow) | Enable advanced QET1 in Settings or pass `--format qet1`; needs `zstandard` |
+| Tile format | 256×256 RGBA PNG, alpha 0 = NoData | 256×256 int16 deltas + NoData bitmask, zstd-compressed |
+| Precision | 1/256 m ≈ 0.0039 m | `1/scale` m (scale 4 = 0.25 m) |
 | Elevation range | −32768 … 32767.996 m | ±32767/scale m (scale 4: ±8191.75 m) |
-| Typical tile size (real DTM) | ~27 KB | ~8.4 KB at scale 4 (≈3.3× smaller) |
-| Best for | Maximum compatibility, general terrain | Smaller packs for custom-loader T+- builds, larger datasets |
+| Typical tile size | ~27 KB | ~8 KB at scale 4 |
+| Best for | Maximum compatibility | Smaller packs for clients with a QET1 loader |
 
-Both formats are first-class in preview, resume, validation and verification,
-and the CLI still exposes `--format qet1` explicitly. One format per output
-folder: tiles are `<y>.png` or `<y>.qet1`, never mixed in the same dataset
-folder (use a different `--name` for each). Tiles outside the format's numeric
-range are rejected and reported (never silently corrupted); for QET1 with large
-elevations use a lower `--scale`.
+Both formats support preview, resume, validation and verification. Tiles
+outside the format's representable elevation range are rejected and reported
+rather than silently corrupted; for QET1 with large elevations, use a lower
+`--scale`.
 
-The GUI treats QET1 as an advanced option: it is hidden by default, and if an
-old settings file selected QET1 without the opt-in (or `zstandard` is missing)
-the GUI falls back to PNG. The format list/cards are data-driven so additional
-formats can be added later.
+## Verification modes
 
-### zstd level (QET1)
+`run` verifies its output automatically:
 
-`--zstd-level` / the Settings spin box / Step 3 QET1 controls (shown only after
-enabling advanced QET1 in Settings and selecting QET1) accept 1–22 (default 3).
-The level only controls compression: lower = faster tiling and larger files,
-higher = smaller files but slower. **Tile precision/elevation accuracy is
-unaffected.** Rough guide: 1–5 fast, 3 = balanced default, 9–12 smaller, 13+
-slow.
+- **full** (default): checks `bounds.txt`, layout, expected/missing/corrupt
+  tiles, decodes every tile, and samples the source DEM to report elevation
+  round-trip error.
+- **fast**: bounds/layout/decode/NoData checks plus QET1 precision checks;
+  skips source DEM sampling.
+- **skip**: no automatic verification. You can verify later from the Verify
+  report page or with the `verify` command.
 
-### Verification modes (post-run)
+The detailed binary layouts, tile maths and format formulas are documented in
+[`docs/REFERENCE.md`](docs/REFERENCE.md).
 
-`run` verifies the output automatically. Three modes are available via
-`--verify-mode` / `--no-verify`, Settings, or the Step 4 combo:
+## Current limitations
 
-- **full** (default, unchanged): checks bounds.txt, layout, expected/missing/
-  corrupt tiles, decodes every tile, and samples the source DEM per tile to
-  report elevation round-trip error (slowest).
-- **fast**: bounds/layout/decode/NoData checks plus QET1 precision when verifying
-  QET1 output; skips the source DEM sampling (several times faster on large
-  datasets).
-- **skip**: no automatic verification; tiles + bounds.txt are written and the
-  Verify report page (or `verify` CLI command) can check the output later in
-  full mode.
+- Input support is currently GeoTIFF/IMG rasters and classified LAS/LAZ LiDAR.
+  XYZ/ASC/TIN inputs are not implemented yet.
+- Unclassified LiDAR ground filtering needs an optional external engine
+  (CloudCompare or PDAL) on `PATH` or set via `HEIGHTPIPE_CLOUDCOMPARE` /
+  `HEIGHTPIPE_PDAL`; classified clouds work with `laspy` alone.
+- A hard-killed run may leave temporary `.hp_tmp_*.tmp` files in the output
+  folder; resume ignores them, and valid tiles are never partially written.
+- One tile format per dataset folder; never mix `.png` and `.qet1` files in
+  the same dataset.
 
-When verification is skipped, `RunResult.ok` reflects tiling + bounds success,
-`RunResult.verify` is `None`, `verify_mode` is recorded, and the Verify page
-explains that verification was skipped and lets you run it.
+## Development
 
-## Status
-
-**Stages 0–8 are complete.** The headless core/CLI and GUI are
-feature-complete for the current scope (GeoTIFF/IMG rasters and classified
-LAS/LAZ LiDAR; XYZ/ASC/TIN remain future work). Stage 8 polish — batch 1
-(KI-1 … KI-8) and batch 2 (KI-9 … KI-18: pre-run source footprint map, basemap,
-pan/zoom map, profile hover readout, sortable OK tiles, re-verify freeze fix,
-zstd hints, verification modes, group-box titles) — is user-verified in light
-and dark mode; follow-up feedback KI-19 … KI-23 (map-beside-controls layout,
-verify tile map, zoom performance), KI-24 … KI-26 (tile opacity slider,
-Run-step tile map, Verify "Open output folder" button) and KI-27 … KI-29
-(combo popup sizing, 34 px spin-box arrow/focus styling, QET1 hidden as an
-advanced custom-loader format with PNG fallback and no PNG-only relics) are
-also user-verified on screen — all items (KI-1 … KI-29) in
-[`docs/KNOWN-ISSUES.md`](docs/KNOWN-ISSUES.md) are closed. See
-[`docs/STATUS.md`](docs/STATUS.md) for live details. The real provider dataset
-is tiled and verified in both formats (see below).
-
-Known limitations: external CloudCompare/PDAL cloth-filter engines are optional
-and not installed on the development machine (classified LAS/LAZ works via
-`laspy`); no real `.las`/`.laz` dataset was available locally, so the LiDAR
-path is verified with synthetic classified LAS/LAZ integration tests; XYZ/ASC/TIN
-inputs are not yet supported; a hard-killed run may leave stale `.hp_tmp_*.tmp`
-files (ignored by resume) but never partial tiles.
-
-| Doc | Purpose |
-|-----|---------|
-| [`AGENTS.md`](AGENTS.md) | Working rules, invariants, architecture, env setup |
-| [`docs/STATUS.md`](docs/STATUS.md) | Live snapshot: done, next task, decisions, gotchas, measured results |
-| [`docs/gui-smoke.md`](docs/gui-smoke.md) | Manual GUI smoke checklists (Stages 5–7 + Stage 8 batch 2) |
-| [`docs/KNOWN-ISSUES.md`](docs/KNOWN-ISSUES.md) | Open/fixed GUI polish issues (KI-1 … KI-29) |
-| [`docs/PACKAGING.md`](docs/PACKAGING.md) | Environment, packaging and release checklist |
-| [`PLAN.md`](PLAN.md) | Staged build plan with checkboxes and acceptance criteria |
-| [`docs/REFERENCE.md`](docs/REFERENCE.md) | Condensed formulas, formats, reference script map |
-| [`docs/STYLE.md`](docs/STYLE.md) | File style, coding conventions, testing, git rules |
-
-## Testing
-
-Automated tests use synthetic fixtures in `tmp_path` (no real data committed,
-no network):
+See [`CONTRIBUTING.md`](CONTRIBUTING.md) for environment setup, project layout
+and testing, and [`docs/STYLE.md`](docs/STYLE.md) for the full file style and
+coding conventions. Tests use synthetic fixtures generated in temporary
+folders — no binary data or network access is needed:
 
 ```powershell
 .venv\Scripts\python.exe -m pytest -q
@@ -199,20 +263,9 @@ no network):
 .venv\Scripts\python.exe -m ruff format --check src tests
 ```
 
-Real-data smoke test on the local provider DTM (`../sample_provider_dataset_tiff`,
-two EPSG:25833 1 m GeoTIFFs; output stays in git-ignored `out/`):
+Packaging and distribution notes (conda, PyInstaller, release checklist) are
+in [`docs/PACKAGING.md`](docs/PACKAGING.md).
 
-```powershell
-.venv\Scripts\python.exe -m heightpipe.cli run --source "..\sample_provider_dataset_tiff" --out out --name SampleProvider --format png --workers 8 --resume
-.venv\Scripts\python.exe -m heightpipe.cli verify --dataset out\SampleProvider --format png --zoom 16
-.venv\Scripts\python.exe -m heightpipe.cli run --source "..\sample_provider_dataset_tiff" --out out --name SampleProviderQ --format qet1 --scale 4 --workers 8 --resume
-.venv\Scripts\python.exe -m heightpipe.cli verify --dataset out\SampleProviderQ --format qet1 --zoom 16 --scale 4
-```
+## License
 
-Latest verified result (Dec 2026): zoom 16, 5500 planned tiles, 4703 tiles
-written, 797 all-NoData tiles skipped, 0 failed; verify OK in both formats
-(missing=0, corrupt=0, unexpected=0, bounds_ok=True, NoData 3.2%); QET1 max
-round-trip error 0.250 m at scale 4. Bounds for both:
-`minX: 10.2727822, minZ: 58.9683846, maxX: 10.5699216, maxZ: 59.2462658`.
-Output ≈129 MB PNG / ≈39.5 MB QET1. See `docs/STATUS.md` for timings and
-performance numbers.
+HeightPipe is released under the [MIT License](LICENSE).

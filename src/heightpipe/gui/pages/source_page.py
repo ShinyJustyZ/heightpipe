@@ -58,7 +58,7 @@ class SourcePage(WizardPage):
         form.addRow("Source folder:", source_row)
 
         self.name_edit = QLineEdit()
-        self.name_edit.setPlaceholderText("Output dataset name, e.g. Kuopio")
+        self.name_edit.setPlaceholderText("Output dataset name, e.g. MyTerrain")
         name_row = QHBoxLayout()
         name_row.addWidget(self.name_edit, 1)
         name_row.addSpacing(BROWSE_BUTTON_WIDTH)

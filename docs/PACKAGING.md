@@ -1,8 +1,8 @@
-# PACKAGING — environments, distribution and release checklist
+# Packaging and distribution
 
-HeightPipe is a pure-Python package (`src/heightpipe`) with one native dependency
-(the GDAL Python bindings, `osgeo`) and optional extras. There is no compiled
-code of our own.
+HeightPipe is a pure-Python package (`src/heightpipe`) with one native
+dependency (the GDAL Python bindings, `osgeo`) and optional extras. There is no
+compiled code of our own.
 
 ## 1. Supported environments
 
@@ -18,12 +18,24 @@ code of our own.
 
 Optional external tools (only for *unclassified* LiDAR cloth filtering, never
 required for classified clouds): CloudCompare (`HEIGHTPIPE_CLOUDCOMPARE` or
-PATH) and PDAL (`HEIGHTPIPE_PDAL` or PATH). Missing binaries produce a readable
-`ExternalToolError` with install hints.
+`PATH`) and PDAL (`HEIGHTPIPE_PDAL` or `PATH`). Missing binaries produce a
+readable `ExternalToolError` with install hints.
 
 ## 2. Reproducible environments
 
-### uv (recommended; used on the development machine)
+### Standard Python venv + pip (works everywhere, no uv needed)
+
+```powershell
+py -3.12 -m venv .venv
+.venv\Scripts\python.exe -m pip install -e ".[qet1,gui,lidar,dev]" gdal
+.venv\Scripts\python.exe -m pytest -q
+.venv\Scripts\python.exe -m ruff check src tests
+```
+
+On Linux/macOS use `python3 -m venv .venv` and `.venv/bin/python` /
+`.venv/bin/pip`.
+
+### uv (optional, faster)
 
 ```powershell
 uv venv --python 3.12
@@ -32,12 +44,16 @@ uv run pytest -q
 uv run ruff check src tests
 ```
 
-Windows note: `uv pip install gdal` may try to build from sdist and fail without
-MSVC / PyPI wheels. Download the matching `cp312` wheel from
-`github.com/cgohlke/geospatial-wheels/releases` and install that file, e.g.:
+Windows note: `pip install gdal` / `uv pip install gdal` may try to build from
+sdist and fail without MSVC or prebuilt wheels. `Setup Windows.bat`
+(`scripts/setup_windows.ps1`) handles this automatically by downloading the
+matching `cp3xx` wheel from
+[cgohlke/geospatial-wheels](https://github.com/cgohlke/geospatial-wheels/releases)
+when PyPI has no wheel. For manual setup, download the wheel and install it,
+for example:
 
 ```powershell
-uv pip install --python .venv\Scripts\python.exe gdal-3.13.3-cp312-cp312-win_amd64.whl
+uv pip install --python .venv\Scripts\python.exe gdal-<version>-cp312-cp312-win_amd64.whl
 ```
 
 Linux: `apt install gdal-bin libgdal-dev` or use conda-forge (below); the PyPI
@@ -91,36 +107,39 @@ heightpipe = ["gui/assets/*.svg"]
 ```
 
 `gui/theme.py` resolves the asset directory relative to `theme.py`
-(`Path(__file__).resolve().parent / "assets"`), so wheels/sdists include the
-six SVG files (`check.svg`, `radio_dot.svg`, `up_arrow.svg`, `up_arrow_disabled.svg`,
-`down_arrow.svg`, `down_arrow_disabled.svg`). Verify a
+(`Path(__file__).resolve().parent / "assets"`), so wheels and sdists include
+the six SVG files (`check.svg`, `radio_dot.svg`, `up_arrow.svg`,
+`up_arrow_disabled.svg`, `down_arrow.svg`, `down_arrow_disabled.svg`). Verify a
 built wheel contains `heightpipe/gui/assets/*.svg`; a missing asset shows up as
 missing spin/checkbox/radio glyphs in the GUI.
 
-## 3. Freezing with PyInstaller (notes, not yet exercised in CI)
+## 3. Freezing with PyInstaller (Windows one-folder build)
 
-A one-folder build is the simplest reliable layout because GDAL/PySide6 ship
-large shared libraries and data files.
+A one-folder build is the simplest reliable layout because GDAL and PySide6
+ship large shared libraries and data files. A build script is provided:
 
-```bash
-uv pip install pyinstaller
-pyinstaller --noconfirm --windowed --name HeightPipe \
-  --collect-data osgeo \
-  --collect-submodules osgeo \
-  --collect-data heightpipe \
-  --hidden-import PySide6.QtNetwork \
-  --paths src \
-  packaging/entry_gui.py
+```powershell
+# PyInstaller goes into the same .venv (pip or uv, whichever you used for setup):
+.venv\Scripts\python.exe -m pip install pyinstaller
+# or: uv pip install --python .venv\Scripts\python.exe pyinstaller
+
+powershell -ExecutionPolicy Bypass -File scripts\build_windows.ps1
+# optional output directory:
+powershell -ExecutionPolicy Bypass -File scripts\build_windows.ps1 -DistDir dist
 ```
 
-where `packaging/entry_gui.py` is simply:
+The script runs PyInstaller with `packaging/entry_gui.py` (which calls
+`multiprocessing.freeze_support()` before starting the GUI), collects GDAL
+data/submodules and the `heightpipe` package assets, and includes the optional
+runtime imports (`PySide6.QtNetwork`, `laspy`, `lazrs`). The result is
+`dist\HeightPipe\HeightPipe.exe`, and the script also creates
+`dist\HeightPipe-windows-x64.zip` for distribution. `packaging/entry_cli.py` is
+available if you also want a frozen headless CLI executable.
 
-```python
-from heightpipe.__main__ import main
-
-if __name__ == "__main__":
-    raise SystemExit(main())
-```
+The GitHub Actions workflow `.github/workflows/windows-release.yml` runs the
+same setup and build on a Windows runner. A manual run uploads the ZIP as a
+build artifact; pushing a `v*` tag also creates/updates the GitHub release with
+the ZIP attached.
 
 Checklist / gotchas for a frozen build:
 
@@ -143,30 +162,24 @@ Checklist / gotchas for a frozen build:
 - **laspy/lazrs** are imported lazily; add `--hidden-import laspy` and
   `--hidden-import lazrs` if LiDAR support is wanted in the frozen app.
   `zstandard` and `PySide6` are discovered through normal imports.
-- **CLI**: build a second executable from a tiny `entry_cli.py`
-  (`from heightpipe.cli import main; raise SystemExit(main())`) or use the
-  console script installed by pip on non-frozen installs.
-- **Versioning**: `heightpipe --version` is not wired to package metadata yet;
-  show `pyproject.toml` version in the release notes and About dialog.
+- **CLI**: use a separate entry point for the headless CLI
+  (`from heightpipe.cli import main; raise SystemExit(main())`), or invoke
+  `python -m heightpipe.cli` on non-frozen installs.
+- **Versioning**: the package version lives in `pyproject.toml`; `heightpipe
+  --version` is not wired to package metadata yet.
 
 ## 4. Release checklist
 
 1. `python -m pytest -q` — all green; `ruff check src tests` and
    `ruff format --check src tests` clean.
-2. Real-data smoke (see `AGENTS.md` → "Real-data smoke test") for **both**
-   formats with separate `--name`s, plus independent `verify` for each; record
-   tile accounting, bounds, sizes and QET1 max error in `docs/STATUS.md`.
-3. Repeat verification from the Verify page and confirm the GUI stays
-   responsive; run the offscreen GUI smoke/screenshot scripts if GUI files
-   changed (`QT_QPA_PLATFORM=offscreen`, `QT_QPA_FONTDIR=C:\Windows\Fonts`).
-4. Confirm `git status` has no outputs, rasters, screenshots, `.venv`, or real
-   data; only source, tests, docs and assets are committed.
-5. Update `docs/STATUS.md` (snapshot, next task, decisions, gotchas) and tick
-   only user-verified items in `PLAN.md` / `docs/KNOWN-ISSUES.md`.
-6. Bump `version` in `pyproject.toml` (and `About` text if shown), tag
-   `vX.Y.Z`, build sdist/wheel (`python -m build`) or PyInstaller bundle, and
-   check the wheel includes `gui/assets/*.svg` and `tools`/docs are intact.
-7. Smoke-test the built artifact on a clean machine without `.venv`:
-   `HeightPipe` GUI opens, `inspect`/`run`/`verify` on a small GeoTIFF work in
-   PNG and QET1.
-8. Write release notes from `docs/STATUS.md` and `docs/KNOWN-ISSUES.md`.
+2. Run the CLI end to end on a real raster and classified LiDAR dataset in both
+   output formats (separate `--name`s) and verify each output.
+3. Confirm `git status` contains only source, tests, docs and assets — no
+   outputs, rasters, point clouds, virtual environments or build artefacts.
+4. Bump `version` in `pyproject.toml`, tag `vX.Y.Z`, and build the sdist/wheel
+   (`python -m build`) or PyInstaller bundle. Check the wheel includes
+   `gui/assets/*.svg` and `docs/`.
+5. Smoke-test the built artifact on a clean machine without the development
+   virtual environment: the GUI opens, and `inspect`/`run`/`verify` work in PNG
+   and QET1 modes.
+6. Write release notes from the merged changes.

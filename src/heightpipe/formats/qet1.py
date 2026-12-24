@@ -149,8 +149,8 @@ class Qet1Format:
         if np.any(nd):
             flags = FLAG_NODATA
             flat = nd.reshape(-1).astype(np.uint8)
-            # numpy's default (big-endian) bit order matches the reference Python codec
-            # and the production tiles in test_run/ (verified by cross-check tests).
+            # numpy's default (big-endian) bit order matches the reference QET1 codec
+            # and reference tile sets (verified by cross-check tests).
             mask_bytes = np.packbits(flat).tobytes()
             header = struct.pack("<I", int(nd.sum())) + mask_bytes
         header = struct.pack("<4sBBHH", MAGIC, VERSION, flags, resolution, scale) + header

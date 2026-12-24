@@ -19,7 +19,6 @@ out/
 *.laz
 *.qet1
 *.aux.xml
-test_run/
 tmp/
 
 # OS / editors
