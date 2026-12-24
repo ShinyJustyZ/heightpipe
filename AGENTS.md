@@ -11,18 +11,19 @@ plan with checkboxes.
   that turns raw height data (GeoTIFF/IMG, LiDAR LAS/LAZ, XYZ/ASC/TIN) into
   web-mercator elevation tiles (Terrarium PNG by default, QET1 opt-in) plus a
   `bounds.txt` file for Terra++ / TerraPlusMinus custom terrain datasets.
-- **Current state:** Stages 0–4 (headless core/CLI) are complete; the GUI is
-  built through Stage 7 (signed off, remaining polish tracked in
-  `docs/KNOWN-ISSUES.md`). Stage 8 batch 1 (KI-1 … KI-8) is user-verified and
-  ticked; Stage 8 batch 2 (KI-9 … KI-18 — footprint map, basemap, zoomable
-  map, profile hover sync, sortable OK tiles, re-verify freeze fix, zstd hint,
-  verification modes, group-box titles) plus README/packaging/robustness/
-  performance/real-data QA are implemented and **awaiting user verification**
-  of KI-9 … KI-18 in light + dark mode.
-- **Next task:** get user verification of Stage 8 batch 2 using
-  `docs/gui-smoke.md` → "Stage 8 batch 2 verification", apply feedback, tick
-  the KI-9 … KI-18 boxes, then close Stage 8 (live details in
-  `docs/STATUS.md`). No real `.las`/`.laz` dataset exists on this machine yet.
+- **Current state:** **Stages 0–8 are complete.** Headless core/CLI and GUI
+  (through Stage 7) are signed off; all Stage 8 polish items KI-1 … KI-18 are
+  implemented and **user-verified** on screen in Windows light + dark mode
+  (all boxes ticked in `docs/KNOWN-ISSUES.md`), together with README/docs,
+  packaging notes, robustness, performance pass and real-data PNG + QET1 QA.
+  The user accepted the app without walking `docs/gui-smoke.md` item by item.
+- **Next task:** no open stage tasks. The user has **follow-up feedback
+  coming later** — when it arrives, log each item in `docs/KNOWN-ISSUES.md`
+  (KI-19 …), implement with tests, update docs, commit and ask for on-screen
+  verification (live details in `docs/STATUS.md`). Optional/unverified items
+  that remain: LiDAR on a real `.las`/`.laz` dataset (none on this machine
+  yet), real runs of optional CloudCompare/PDAL engines, XYZ/ASC/TIN inputs
+  (future scope).
 - **Workflow:** take the next unchecked task → implement in small modules →
   add tests → `python -m pytest -q` → commit (`Stage N: <summary>`) → tick the
   checkbox in `PLAN.md` and update `docs/STATUS.md`.

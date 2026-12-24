@@ -1,4 +1,10 @@
-# GUI manual smoke checklist (Stages 5–7)
+# GUI manual smoke checklist (Stages 5–8)
+
+> **Status note:** Stages 5–8 are signed off and all KI-1 … KI-18 items are
+> ticked in [`KNOWN-ISSUES.md`](KNOWN-ISSUES.md). Stage 8 batch 2 was verified
+> by the user on screen in light and dark mode without walking this checklist
+> item by item, so the lists below are kept as a **reference / regression
+> checklist** (the box lists are not maintained as a live sign-off record).
 
 Launch the desktop app from the repo root (PowerShell):
 
@@ -51,7 +57,10 @@ verification) are tracked in [`KNOWN-ISSUES.md`](KNOWN-ISSUES.md) (KI-1 … KI-8
 and were addressed in Stage 8 batch 1. Please verify them using the checklist
 below.
 
-## Stage 8 batch 1 verification (KI-1 … KI-8 — please verify in light AND dark mode)
+## Stage 8 batch 1 verification (KI-1 … KI-8 — verified in light AND dark mode)
+
+> Verified by the user; KI-1 … KI-8 are ticked in `KNOWN-ISSUES.md`. Kept for
+> regression checks.
 
 Reproduce with Windows **dark mode enabled and disabled**. Launch with
 `.venv\Scripts\python.exe -m heightpipe` and check:
@@ -101,12 +110,15 @@ Reproduce with Windows **dark mode enabled and disabled**. Launch with
 
 Report anything that still looks wrong (with the OS mode and which screen).
 
-## Stage 8 batch 2 verification (KI-9 … KI-18 — please verify in light AND dark mode)
+## Stage 8 batch 2 verification (KI-9 … KI-18 — verified in light AND dark mode)
+
+> Verified by the user on screen ("everything looks right to my eyes");
+> KI-9 … KI-18 are ticked in `KNOWN-ISSUES.md`. The checklist was not walked
+> item by item and is kept as a reference / regression checklist.
 
 Reproduce with Windows **dark mode enabled and disabled**. For a quick check use
 the real provider dataset (`..\sample_provider_dataset_tiff`, prepared once) or a
-small synthetic GeoTIFF. All KI-9 … KI-18 boxes in `docs/KNOWN-ISSUES.md` stay
-unticked until you confirm them on screen.
+small synthetic GeoTIFF.
 
 - **KI-9 (pre-run footprint map):** after the Step 2 inspection finishes, the
   **"Source footprint map (WGS84)"** panel shows one labelled box per source file

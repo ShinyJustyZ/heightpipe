@@ -10,10 +10,14 @@ a regression note to `docs/STATUS.md`).
 Status legend: `[ ]` open · `[x]` fixed and verified.
 
 > **Stage 8 batch 1 status (KI-1 … KI-8):** fixed and verified by the user
-> ("they all work nicely"). **Stage 8 batch 2 (KI-9 … KI-18):** implemented in
-> Stage 8 batch 2 — **awaiting user verification**; the boxes stay unticked
-> until the user verifies each item in light and dark mode (checklist:
-> `docs/gui-smoke.md` → "Stage 8 batch 2 verification").
+> ("they all work nicely"). **Stage 8 batch 2 (KI-9 … KI-18):** **verified by
+> the user on screen** in Windows light and dark mode ("everything looks right
+> to my eyes") and the boxes ticked. The user accepted the app as a whole
+> without walking `docs/gui-smoke.md` item by item (the checklist stays as a
+> reference/regression sheet). Follow-up feedback from the user is expected
+> later and will be logged as new items. Note: KI-15's real-`.las`/`.laz`-data
+> part is still untested because no real LiDAR dataset exists on this machine
+> (synthetic LAS/LAZ coverage is green).
 
 ## Deferred issues (Stage 5 review round 2)
 
@@ -117,7 +121,7 @@ Status legend: `[ ]` open · `[x]` fixed and verified.
 
 ## Deferred issues (Stage 6–7 review)
 
-### [ ] KI-9 — Map: show the bounding box of the read source tiles before processing
+### [x] KI-9 — Map: show the bounding box of the read source tiles before processing
 - **Area:** dataset/preview map widgets (before a run starts; also check the
   Step 6 maps).
 - **Reported:** it would be great if a map displayed the bounding box before
@@ -137,7 +141,7 @@ Status legend: `[ ]` open · `[x]` fixed and verified.
   own labelled bounds line. A file without a usable CRS cannot be reprojected and is skipped;
   when nothing can be drawn the map falls back to the prepared DEM bounds.
 
-### [ ] KI-10 — All maps should have some kind of basemap
+### [x] KI-10 — All maps should have some kind of basemap
 - **Area:** every map view in the GUI (dataset preview map, Step 6 maps,
   cross-section/profile map).
 - **Reported:** it would be amazing for all the maps to have some kind of
@@ -159,7 +163,7 @@ Status legend: `[ ]` open · `[x]` fixed and verified.
   (`Settings.basemap_enabled`, persisted); `HEIGHTPIPE_BASEMAP=off` disables fetching entirely.
   Unit tests cover the pure math and the offline/disk-cache path; no test touches the network.
 
-### [ ] KI-11 — Top dataset map: allow zooming or combine the maps
+### [x] KI-11 — Top dataset map: allow zooming or combine the maps
 - **Area:** Step 6 maps (top dataset map + the second/comparison map).
 - **Reported:** it would be very nice to be able to zoom into the top dataset
   map as well — or, if possible, combine both maps somehow.
@@ -174,7 +178,7 @@ Status legend: `[ ]` open · `[x]` fixed and verified.
   separate `TileView` so the side-by-side grid-vs-tile comparison keeps working; clicking a
   cell on the map selects/highlights it in both views.
 
-### [ ] KI-12 — Cross-section profile: hover readout on chart and map
+### [x] KI-12 — Cross-section profile: hover readout on chart and map
 - **Area:** cross-section profile chart and its linked map view.
 - **Reported:** when hovering in the cross-section profile, it should display
   the point on the map and also the height at that hover point.
@@ -191,7 +195,7 @@ Status legend: `[ ]` open · `[x]` fixed and verified.
   LiDAR tuning before/after panel (`TuningResultPanel`) reuses the same chart and marks the
   hovered point on both hillshade views with a before/after readout.
 
-### [ ] KI-13 — Step 6: allow sorting by "OK" tiles
+### [x] KI-13 — Step 6: allow sorting by "OK" tiles
 - **Area:** Step 6 results table/list (verify/summary view).
 - **Reported:** in Step 6 it would be nice to be able to sort by "ok" tiles as
   well.
@@ -207,7 +211,7 @@ Status legend: `[ ]` open · `[x]` fixed and verified.
   plus an "OK tiles only" filter entry and an `OK N` count in the report summary. The status
   column renders `OK` and the table hint explains the sorting/filtering.
 
-### [ ] KI-14 - Step 6: pressing Verify again freezes the app
+### [x] KI-14 - Step 6: pressing Verify again freezes the app
 - **Area:** Step 6 "Verify again" action / verification worker + progress
   handling in the GUI.
 - **Reported:** pressing verify again seems to start the progress bar, but
@@ -241,7 +245,7 @@ Status legend: `[ ]` open · `[x]` fixed and verified.
   without source sampling and 2 consecutive full rounds with source sampling (4703 tiles,
   ~22 s each) all finished OK with a max GUI heartbeat gap of 0.19 s.
 
-### [ ] KI-15 — LiDAR data has not been tested yet on real datasets
+### [x] KI-15 — LiDAR data has not been tested yet on real datasets
 - **Area:** LiDAR pipeline (`lidar/` discovery, classification, CloudCompare/
   PDAL hooks, rasterisation, tuning; CLI and GUI).
 - **Reported:** LiDAR data has not been tested yet on real datasets.
@@ -264,7 +268,7 @@ Status legend: `[ ]` open · `[x]` fixed and verified.
 
 ## Deferred issues (Stage 8 batch 1 verification)
 
-### [ ] KI-16 — Group-box header names clip into the box border
+### [x] KI-16 — Group-box header names clip into the box border
 - **Area:** every `QGroupBox` heading (e.g. Step 3 "Zoom", "Plan estimate",
   "Output format", "Output layout", and the other wizard pages/dialogs).
 - **Reported:** group-box titles sit partly over/clipped by the top border line
@@ -283,7 +287,7 @@ Status legend: `[ ]` open · `[x]` fixed and verified.
   Settings dialog were inspected in the (forced) light palette; dark mode uses the same forced
   palette but was not visually inspected on screen. `test_gui_theme.py` asserts the QSS rules.
 
-### [ ] KI-17 — Explain "zstd level" and recommended values
+### [x] KI-17 — Explain "zstd level" and recommended values
 - **Area:** Settings dialog (`QET1 zstd compression level`) and Step 3 zoom
   page (QET1 `zstd level` spin box); optionally CLI help.
 - **Reported:** it is unclear what "zstd level" means or which values are
@@ -300,7 +304,7 @@ Status legend: `[ ]` open · `[x]` fixed and verified.
   controls (tooltip on the spin box; the precision/range hint sits directly below the row),
   and the CLI `--zstd-level` help for `tile`/`run` repeats the range, default and guidance.
 
-### [ ] KI-18 — Verification in Step 4: explain and allow faster/skip mode
+### [x] KI-18 — Verification in Step 4: explain and allow faster/skip mode
 - **Area:** Step 4 run/verify behaviour, Settings/CLI options, docs.
 - **Reported:** it needs to be verified how the automatic verification in
   Step 4 works; add an option to reduce or skip it.

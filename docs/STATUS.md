@@ -1,23 +1,26 @@
-# STATUS â€” live project snapshot
+# STATUS — live project snapshot
 
 > Update this file whenever a task/stage completes or a decision is made.
 > A fresh agent should be able to read `AGENTS.md` + this file and start.
 
 ## Current snapshot
 
-- **Phase:** Stages 0â€“4 complete; Stage 5 GUI foundation + Stages 6â€“7 signed off
-  (remaining review items tracked in `docs/KNOWN-ISSUES.md`). **Stage 8:**
-  batch 1 (KI-1 â€¦ KI-8) is **user-verified and ticked**; **batch 2 (KI-9 â€¦
-  KI-18)** â€” pre-run source footprint map (KI-9), basemap (KI-10), zoomable map
-  (KI-11), profile hover readout + map sync (KI-12), sortable OK tiles (KI-13),
-  re-verify freeze fix (KI-14), real-LiDAR check/synthetic coverage (KI-15),
-  group-box title fix (KI-16), zstd hint (KI-17), verification modes (KI-18) â€”
-  plus the remaining Stage 8 deliverables (README/docs, robustness,
-  performance pass, packaging notes, real-data PNG + QET1 QA, resume-after-kill)
-  are **implemented and awaiting user verification** (KI-9 â€¦ KI-18 boxes stay
-  unticked until confirmed on screen; checklist in `docs/gui-smoke.md`).
-- **Last commit:** `Stage 8: GUI polish batch 1 (KI-1 to KI-8)` + docs (batch 2
-  committed separately; see `git log`).
+- **Phase:** **Stages 0–8 complete.** Stage 5, Stage 6 and Stage 7 are
+  user-reviewed and signed off. **Stage 8:** batch 1 (KI-1 … KI-8) and
+  batch 2 (KI-9 … KI-18 — pre-run source footprint map, basemap, zoomable map,
+  profile hover readout + map sync, sortable OK tiles, re-verify freeze fix,
+  real-LiDAR check/synthetic coverage, group-box title fix, zstd hint,
+  verification modes) plus README/docs, robustness, performance pass, packaging
+  notes and real-data PNG + QET1 QA / resume-after-kill are **user-verified**
+  on screen in Windows light and dark mode ("everything looks right to my
+  eyes"). All KI boxes in `docs/KNOWN-ISSUES.md` are ticked; the user accepted
+  the app without walking `docs/gui-smoke.md` item by item. The user has
+  **follow-up feedback coming later** (will be shared in a future session).
+  Still optional/unverified: LiDAR on a real `.las`/`.laz` dataset (none on
+  this machine), real runs of the optional CloudCompare/PDAL engines,
+  XYZ/ASC/TIN inputs (future scope).
+- **Last commit:** `docs: record Stage 8 batch 2 user verification and tidy
+  checklists` (see `git log`).
 - **Code state:** Stage 0 core/config/util + Stage 1 `geo/` + Stage 2
   `formats/` + `tiling/` + Stage 3 `pipeline/` + Stage 4 `lidar/` + Stage 5
   GUI foundation + Stage 6 preview (`preview/colormap.py`, `hillshade.py`,
@@ -36,40 +39,40 @@
   orchestrator verify modes + output-root guard, CLI `--verify-mode`/`--no-verify`,
   `gui/widgets/wrapping.py` height-for-width fix, Settings dialog scrollable
   rewrite, `docs/PACKAGING.md`, rewritten `README.md`. Tests green (**348
-  passed, 1 skipped** â€” the skipped test is the non-Windows read-only folder
+  passed, 1 skipped** — the skipped test is the non-Windows read-only folder
   check; unit + integration including offscreen Qt widget regression tests),
   `ruff check` + `ruff format --check` clean. Offscreen GUI screenshot review
-  of every page at 1000Ã—900 and 860Ã—700 + Settings dialog in the forced light
+  of every page at 1000×900 and 860×700 + Settings dialog in the forced light
   palette; scripts in temp dir, not committed.
 - **Real-data smoke test (Stage 8 batch 2, fresh outputs):**
-  - **PNG** `out/SampleProvider/` â€” zoom 16, 5500 planned, **4703 written**,
+  - **PNG** `out/SampleProvider/` — zoom 16, 5500 planned, **4703 written**,
     **797 skipped empty**, **0 failed**; independent verify **OK**
     (missing=0, corrupt=0, unexpected=0, bounds_ok=True, NoData 3.2%),
     output **128,887,905 B tiles** (129 MB; 4704 files incl. bounds),
     bounds `minX: 10.2727822, minZ: 58.9683846, maxX: 10.5699216,
     maxZ: 59.2462658`; fresh `run` 44.4 s with 8 workers (prepare 3.94 s,
-    tiling 10.64 s / 517 tilesÂ·sâ»Â¹, full verify â‰ˆ29 s).
-  - **QET1** `out/SampleProviderQ/` (`--format qet1 --scale 4`) â€” same
+    tiling 10.64 s / 517 tiles·s⁻¹, full verify ≈29 s).
+  - **QET1** `out/SampleProviderQ/` (`--format qet1 --scale 4`) — same
     5500 / 4703 / 797 / 0 accounting; independent verify **OK** (same checks),
-    QET1 max round-trip error **0.250000 m** (= 1/scale, â‰¤ 0.25 m limit),
-    grid residual 0.000000 m; output **39,538,099 B tiles** (39.5 MB; 3.3Ã—
+    QET1 max round-trip error **0.250000 m** (= 1/scale, ≤ 0.25 m limit),
+    grid residual 0.000000 m; output **39,538,099 B tiles** (39.5 MB; 3.3×
     smaller than PNG); fresh `run` 42.7 s with 8 workers; same bounds.
-  - **Resume:** deleted 50 PNG tiles â†’ `run --resume` wrote exactly 50,
+  - **Resume:** deleted 50 PNG tiles → `run --resume` wrote exactly 50,
     skipped 4653 existing + 797 empty, 0 failed, verify OK. Hard-kill test on a
     fresh name: killed at 11 s with 3253 PNGs written and no `bounds.txt`;
     `--resume` wrote the remaining 1450, kept 3253 existing, skipped 797 empty,
     wrote bounds, verify OK.
   - **Repeated verify (KI-14):** offscreen `MainWindow`/VerifyPage on
-    `out/SampleProvider`: 4 consecutive no-source rounds (â‰ˆ6 s each) and 2
-    consecutive full rounds with source sampling (â‰ˆ22 s each, 4703 tiles) all
+    `out/SampleProvider`: 4 consecutive no-source rounds (≈6 s each) and 2
+    consecutive full rounds with source sampling (≈22 s each, 4703 tiles) all
     finished OK; max GUI-thread heartbeat gap **0.19 s**; 5500-row table refresh
-    â‰ˆ0.1 s.
+    ≈0.1 s.
 
 ## Local environment (verified)
 
 - Windows + PowerShell; repo at `C:\Users\stopi\Desktop\qet1\heightpipe`.
 - Available: Git 2.45, uv 0.10.7, uv-managed Python 3.12.12 / 3.13.12 / 3.14.0,
-  ruff 0.17, pytest 9.1. System Python 3.10.6 is too old â€” do not use.
+  ruff 0.17, pytest 9.1. System Python 3.10.6 is too old — do not use.
 - Verified via uv dry-run on Windows: Python 3.12 resolves `gdal==3.13.4`,
   `PySide6==6.12.1`, `laspy==2.7.0`, `zstandard`, `numpy`, `Pillow` from PyPI.
 - Setup (done for this machine's `.venv`): `uv venv --python 3.12`, then
@@ -83,26 +86,34 @@
 
 ## Next task (start here)
 
-**Stage 8 batch 2 is implemented and awaiting user verification.** Ask the
-user to run through `docs/gui-smoke.md` â†’ "Stage 8 batch 2 verification
-(KI-9 â€¦ KI-18)" in **both Windows light and dark mode**, then:
+**No open stage tasks — Stage 8 is closed and all KI-1 … KI-18 boxes are
+ticked.** The user accepted the app on screen (light + dark mode) and said
+they will send **follow-up feedback later**. When it arrives:
 
-1. Apply any feedback; tick the `docs/KNOWN-ISSUES.md` boxes KI-9 â€¦ KI-18
-   (and the Stage 8 PLAN boxes that depend on user sign-off) only after the
-   user confirms on screen. KI-1 â€¦ KI-8 are already ticked.
-2. No real `.las`/`.laz` dataset exists on this machine: ask the user for one
-   to verify the LiDAR path on real data (synthetic LAS/LAZ coverage is green;
-   CloudCompare/PDAL are still not installed â€” external tuning is covered by
-   fake-backend tests and shows a readable "not installed" error in the GUI).
-3. Optional follow-ups noted during batch 2: visual dark-mode review is still
-   manual (the app forces one light palette, so it should look identical);
-   `verify_page.py`/`inspect_page.py` exceed the soft ~300-line guideline;
-   XYZ/ASC/TIN inputs remain unimplemented scope; a hard-killed run may leave
-   `.hp_tmp_*.tmp` temp files next to outputs (ignored by resume).
+1. Record each item in `docs/KNOWN-ISSUES.md` as a new entry (KI-19 …) with
+   area, report and expected behaviour; implement in small modules with tests,
+   update docs, commit, and ask for on-screen verification as usual.
+2. Optional / out-of-scope items that remain open:
+   - No real `.las`/`.laz` dataset exists on this machine: ask the user for one
+     to verify the LiDAR path on real data (synthetic LAS/LAZ coverage is green;
+     CloudCompare/PDAL are still not installed — external tuning is covered by
+     fake-backend tests and shows a readable "not installed" error in the GUI).
+   - XYZ/ASC/TIN inputs remain unimplemented future scope.
+   - A hard-killed run may leave `.hp_tmp_*.tmp` temp files next to outputs
+     (ignored by resume).
+   - `verify_page.py`/`inspect_page.py` exceed the soft ~300-line guideline.
 
 ### Stage 8 review feedback log
 
-**Batch 2 implementation log (awaiting user verification):**
+**Stage 8 batch 2 user verification:** confirmed on screen in Windows light and
+dark mode — "everything looks right to my eyes". The user did not walk
+`docs/gui-smoke.md` item by item. KI-9 … KI-18 ticked in
+`docs/KNOWN-ISSUES.md`; Stage 8 closed and the Stages 5–7 checkboxes in
+`PLAN.md` (plus the `Completed` list below) tidied — they had been signed off
+earlier but left unticked. The user has follow-up feedback to share later; no
+new items are logged yet.
+
+**Batch 2 implementation log (user-verified, see entry above):**
 
 - **KI-9 pre-run footprint map:** `pipeline/source_footprint.py` (per-file WGS84
   footprints; `RasterInfo.extent` now stored during inspection); Step 2
@@ -129,15 +140,15 @@ user to run through `docs/gui-smoke.md` â†’ "Stage 8 batch 2 verification
   (`wait()` only on shutdown), stale queued progress is ignored. 5500-row
   refresh 0.1 s; real-data repeated verify max heartbeat gap 0.19 s.
 - **KI-15 real LiDAR:** no `.las`/`.laz` files exist on this machine (searched
-  the repo parent, Desktop, Documents, Downloads) â€” **no real-data LiDAR result
+  the repo parent, Desktop, Documents, Downloads) — **no real-data LiDAR result
   is claimed**; added a synthetic compressed classified `.laz` CLI end-to-end
-  integration test (laspy ground raster â†’ PNG tiles + bounds + fast verify).
+  integration test (laspy ground raster → PNG tiles + bounds + fast verify).
 - **KI-16 group-box titles:** QSS title placed inside the box header
   (`padding-top: 26px`, `subcontrol-origin: border`, `top: 7px`); fixed
   `apply_wrapping_label_policy` to keep `heightForWidth` (the missing flag
   caused overlapping hint rows in the Settings dialog); Settings dialog made
-  scrollable with a sensible default size. Screenshots inspected at 1000Ã—900
-  and 860Ã—700 (light palette via offscreen).
+  scrollable with a sensible default size. Screenshots inspected at 1000×900
+  and 860×700 (light palette via offscreen).
 - **KI-17 zstd hint:** `defaults.DEFAULT_ZSTD_HINT` shown in Settings dialog
   (wrapped label + tooltip), Step 3 QET1 controls (tooltip) and CLI help.
 - **KI-18 verification modes:** `Settings.verify_mode` full/fast/skip,
@@ -154,8 +165,8 @@ user to run through `docs/gui-smoke.md` â†’ "Stage 8 batch 2 verification
   QA PNG + QET1 + independent verifies + resume + kill/resume (numbers in the
   snapshot above).
 
-**Batch 1 user verification:** all KI-1 â€¦ KI-8 fixes confirmed working
-("they all work nicely"); KI-1 â€¦ KI-8 ticked in `docs/KNOWN-ISSUES.md`. New
+**Batch 1 user verification:** all KI-1 … KI-8 fixes confirmed working
+("they all work nicely"); KI-1 … KI-8 ticked in `docs/KNOWN-ISSUES.md`. New
 requests added to that file: KI-16 (group-box titles clipping into the border),
 KI-17 (explain zstd level + recommended values), KI-18 (explain Step 4
 verification and add option to reduce/skip it); KI-14 updated with the
@@ -163,16 +174,16 @@ verification and add option to reduce/skip it); KI-14 updated with the
 
 ### Stage 5 review feedback log
 
-**Round 1 (user + screenshot review)** â€” all items addressed in commit
+**Round 1 (user + screenshot review)** — all items addressed in commit
 `Stage 5: address GUI review round 1 feedback`:
 
 - Header: `HeightPipe` title and subtitle were white-on-white boxes because a
-  global `QWidget { background: â€¦ }` QSS rule painted QLabel backgrounds.
+  global `QWidget { background: … }` QSS rule painted QLabel backgrounds.
   Removed generic QWidget backgrounds, set page/dialog/window backgrounds
   explicitly, header labels transparent; subtitle no longer clipped.
 - Footer: step label white box removed (transparent QLabel background); size
   grip disabled + status bar styled so the bottom-right white artifact is
-  gone; status bar readout (`Default format: PNG Â· Workers: auto Â· Resampling:
+  gone; status bar readout (`Default format: PNG · Workers: auto · Resampling:
   near`) is now visible.
 - Menus: added `QMenu` / `QMenu::item` styling so dropdown entries highlight
   on hover with white text on blue; dropdowns no longer blend into the header.
@@ -183,15 +194,15 @@ verification and add option to reduce/skip it); KI-14 updated with the
   dataset-name row padded so all three inputs align on the right.
 - Step 2/3/4 clipping: every page is wrapped in a `QScrollArea` (widgetResizable,
   transparent viewport, AsNeeded scrollbars); layout margins/spacing compacted;
-  default window size now 1000Ã—900 (min 840Ã—620). Group boxes, inputs,
+  default window size now 1000×900 (min 840×620). Group boxes, inputs,
   buttons and labels no longer get squeezed. Wrapping labels use an Ignored
   horizontal size policy so long paths cannot widen pages past the viewport.
-- Step 2: files table gets dynamic height (fits 1â€“2 rows, scrolls beyond),
+- Step 2: files table gets dynamic height (fits 1–2 rows, scrolls beyond),
   fixed columns (name 180 px, details stretch, issues resize-to-contents),
   styled header/corner; `Prepare` progress bar is hidden except during
   preparation (no pre-run 100% bar); prepared DEM auto-scrolls into view;
   summary uses prose CRS text (`EPSG:25833 (consistent across all files)` /
-  `missing â€” enter the EPSG codeâ€¦`) and clean extent coordinates; LiDAR group
+  `missing — enter the EPSG code…`) and clean extent coordinates; LiDAR group
   unchanged; checkbox/radio labels shortened to reduce minimum widths.
 - Step 3/4 estimate mismatch: both pages now use `format_bytes` (27.34 KB in
   the test fixture), so the sizes match.
@@ -201,30 +212,30 @@ verification and add option to reduce/skip it); KI-14 updated with the
   NoData %, QET1 max error) and auto-scrolls into view; Result format label
   is upper-case (`PNG`/`QET1`); Failures and Log boxes have fixed sensible
   heights so the Log shows several full lines with no clipped text; log lines
-  carry timestamps (`%(asctime)s %(levelname)s: â€¦` in `core.logging_setup`
+  carry timestamps (`%(asctime)s %(levelname)s: …` in `core.logging_setup`
   SinkHandler; GUI lines timestamped too).
 - Settings dialog: hint labels wrap (`scale_hint`), disabled spin/combo text
   contrast improved, spin/combo arrows styled with CSS triangles instead of
   boxy defaults, title no longer duplicated.
-- Verified offscreen at 1000Ã—900 with `QT_QPA_FONTDIR=C:\Windows\Fonts`
+- Verified offscreen at 1000×900 with `QT_QPA_FONTDIR=C:\Windows\Fonts`
   (readable screenshots) that all four pages, prepared/run-complete states and
   both Settings-dialog states render without clipping; primary buttons blue,
   secondary white, status bar visible. Re-ran unit/integration tests, ruff,
   and the three GUI smoke scripts (raster PNG+QET1, LiDAR + missing CRS,
   settings dialog). Interactive on-screen review by the user is still needed.
 
-**Round 2 (user interactive review, Windows dark mode)** â€” reported and
+**Round 2 (user interactive review, Windows dark mode)** — reported and
 **deferred by the user to the polishing stage** (do not implement during
-Stages 4/5 unless asked; tracked as KI-1 â€¦ KI-8 in `docs/KNOWN-ISSUES.md`):
+Stages 4/5 unless asked; tracked as KI-1 … KI-8 in `docs/KNOWN-ISSUES.md`):
 
 - KI-1 Windows dark mode: combo-box popup entries in the Settings dialog
-  (tile resampling, output format) are black background with black text â€”
+  (tile resampling, output format) are black background with black text —
   GUI must work well in both Windows light and dark mode.
 - KI-2 integer spin boxes show black squares instead of up/down arrows.
 - KI-3 Step 2: inspecting state needs a more noticeable text/progress
   indicator that the dataset is currently being inspected.
 - KI-4 Step 2: "Heights are in feet" checkbox is invisible unless checked.
-- KI-5 Step 2: "One-click fixes" is confusing â€” unclear what the user is
+- KI-5 Step 2: "One-click fixes" is confusing — unclear what the user is
   supposed to do there.
 - KI-6 Step 3: PNG/QET1 radio dots are invisible except for the checked one.
 - KI-7 Step 4: unclear difference between "Start" and "Resume".
@@ -235,9 +246,9 @@ Stage 5 implementation summary:
 - `gui/app.py`: `create_app()` (Fusion style, `STYLESHEET`) + `main()` (lazy
   PySide6 check with install hint, loads settings, shows MainWindow, can show a
   readable settings-load warning).
-- `gui/main_window.py`: header + `QStackedWidget` wizard (Source â†’ Inspect &
-  fixes â†’ Zoom & format â†’ Run), Back/Next nav, step label, menu bar (File:
-  Choose source folderâ€¦/Exit; Tools: Settingsâ€¦ Ctrl+,; Help: About), status
+- `gui/main_window.py`: header + `QStackedWidget` wizard (Source → Inspect &
+  fixes → Zoom & format → Run), Back/Next nav, step label, menu bar (File:
+  Choose source folder…/Exit; Tools: Settings… Ctrl+,; Help: About), status
   bar, close-confirmation while a task runs, log-line signal to the run page.
 - `gui/workers.py`: pure `PrepareRequest`/`RunRequest` payloads (+
   `to_payload`/`from_payload`, `prepare_request()`, `with_resume()`),
@@ -270,7 +281,7 @@ Stage 5 implementation summary:
 - `__main__.py`: now launches the GUI; headless CLI stays
   `python -m heightpipe.cli ...`.
 - `pipeline/planning.py`: `estimate_plan(bounds, zoom, format, bytes_per_tile?)`
-  â†’ `PlanEstimate` (tile count, columns/rows, ground resolution, tile span,
+  → `PlanEstimate` (tile count, columns/rows, ground resolution, tile span,
   estimated bytes from `defaults.ESTIMATED_TILE_BYTES`).
 
 Working CLI now:
@@ -341,7 +352,7 @@ Working CLI now:
   `cloudcompare-classified` / `pdal-csf`), `lidar/grid.py` + `lidar/geotiff.py`
   + `lidar/rasterize.py` (north-up grid snapping, streaming per-cell
   min/avg accumulator, optional nearest fill, crop to valid extent, atomic
-  float32 GeoTIFF with NoData âˆ’32768 + EPSG), `lidar/cloudcompare.py`
+  float32 GeoTIFF with NoData −32768 + EPSG), `lidar/cloudcompare.py`
   (argument construction matching reference flags, discovery via arg/env/PATH,
   subprocess error capture, output move + NoData/projection stamp),
   `lidar/pdal_ground.py` (CSF pipeline JSON, `pdal pipeline` wrapper),
@@ -353,7 +364,7 @@ Working CLI now:
   discover/classification/rasterize/cloudcompare/pdal/tuning and an
   end-to-end LAS -> DEM -> PNG/QET1 tiles + bounds + verify flow.
 
-- [ ] Stage 6 Preview & maps **built, awaiting user review/sign-off**:
+- [x] Stage 6 Preview & maps **user-reviewed and signed off**:
   `preview/colormap.py` (terrain ramp, normalization, NoData colors, shade
   blend), `preview/hillshade.py` (illumination, grayscale RGBA, combined
   terrain preview), `preview/tiles.py` (PNG/QET1 decode, per-tile stats and
@@ -365,7 +376,7 @@ Working CLI now:
   rectangle), `profile_chart.py`, `gui/pages/preview_page.py`; tests
   `test_colormap.py`, `test_hillshade.py`, `test_preview_tiles.py`,
   `test_profile.py`, `test_preview_stage.py`, controller tests.
-- [ ] Stage 7 GUI verify & LiDAR tuning **built, awaiting user review/sign-off**:
+- [x] Stage 7 GUI verify & LiDAR tuning **user-reviewed and signed off**:
   `pipeline/verify_stage.py` + `verify_tiles.py` per-tile records (status,
   NoData, elevation range, source error, QET1 grid error) and tiling failure
   min/max; `pipeline/tuning_stage.py` + `tuning_presets.py` before/after job
@@ -376,14 +387,14 @@ Working CLI now:
   `gui/pages/lidar_page.py` + `classification_picker.py`,
   `tuning_filter_form.py`, `sample_area_selector.py`,
   `tuning_result_panel.py` (histogram picker, CSF params, sample presets,
-  before/after hillshade + shared profile, Accept â†’ `Settings.lidar_config`);
+  before/after hillshade + shared profile, Accept → `Settings.lidar_config`);
   dynamic wizard wiring in `main_window.py` (LiDAR step auto-skipped for pure
   rasters); tests `test_tuning_stage.py`, controller/state/config tests,
   updated verify/settings/stage3 integration assertions.
 
-- [ ] Stage 5 GUI foundation **built; review round 1 fixes applied, awaiting
-  user sign-off** (do not tick until re-reviewed): `gui/app.py`,
-  `main_window.py`, `workers.py`, `settings_dialog.py`, `state.py`,
+- [x] Stage 5 GUI foundation **user-reviewed and signed off** (review round 1
+  fixes applied; later polish tracked as KI-1 … KI-18 and closed in Stage 8):
+  `gui/app.py`, `main_window.py`, `workers.py`, `settings_dialog.py`, `state.py`,
   `formatting.py`, `widgets/wrapping.py`, `pages/*`, `__main__.py` GUI entry;
   `pipeline/planning.py`; pure unit tests (`test_gui_workers.py`,
   `test_gui_formatting.py`, `test_pipeline_planning.py`); manual checklist
@@ -392,21 +403,22 @@ Working CLI now:
   areas + wrapping-label policy), files-table sizing, stray progress bar,
   CRS prose, size-estimate mismatch, tile-coordinate wording, full Result/Log
   content with timestamps, and settings-dialog hints/arrows/contrast.
-  Offscreen screenshots at 1000Ã—900 inspected; smoke scripts green.
-  Interactive on-screen re-review by the user is the remaining step.
+  Offscreen screenshots at 1000×900 inspected; smoke scripts green.
+  Later signed off by the user during the Stage 6–8 review rounds.
 
-- [x] Stage 8 batch 1 (KI-1 â€¦ KI-8) **user-verified and ticked** (theme/palette
+- [x] Stage 8 batch 1 (KI-1 … KI-8) **user-verified and ticked** (theme/palette
   forced light, SVG arrows/checks/radio dots, inspecting indicator, optional
   fixes summary, Start vs Resume, verify progress/logs + debug toggle).
-- [ ] Stage 8 batch 2 (KI-9 â€¦ KI-18 + docs/robustness/performance/packaging/QA)
-  **implemented, awaiting user verification** â€” see the batch 2 implementation
-  log above and `docs/gui-smoke.md`; KI-9 â€¦ KI-18 stay `[ ]` in
-  `docs/KNOWN-ISSUES.md` until checked on screen.
+- [x] Stage 8 batch 2 (KI-9 … KI-18 + docs/robustness/performance/packaging/QA)
+  **user-verified** in light and dark mode — see the batch 2 implementation
+  log above; KI-9 … KI-18 are ticked in `docs/KNOWN-ISSUES.md` (the user
+  accepted on screen without walking `docs/gui-smoke.md` item by item).
+  **Stage 8 is complete.**
 
 ## Decisions log
 
 - **D1 (scaffold):** GUI = PySide6; core is Qt-free. Headless CLI shares the
-  same core so stages 1â€“4 are testable before the GUI exists.
+  same core so stages 1–4 are testable before the GUI exists.
 - **D2 (scaffold):** Output = tiles + `bounds.txt` only; no `heights.json`
   reading/writing ever. Layout mirrors the Pterodactyl processor input:
   `<out>/<DatasetName>/<zoom>/<x>/<y>.<ext>` + `bounds.txt`.
@@ -417,7 +429,7 @@ Working CLI now:
   alpha-LUT bugs described in `create_dataset.py`).
 - **D5 (scaffold):** Settings stored as JSON in a per-user config dir
   (simplest cross-platform, no extra dependency).
-- **D6 (scaffold, confirmed in plan):** QET1 codec â€” implement from the spec
+- **D6 (scaffold, confirmed in plan):** QET1 codec — implement from the spec
   in `formats/qet1.py` (self-contained, no imports from outside the repo) and
   cross-check against `../proprietary/qet1_processor/qet1_codec.py` in tests
   when that file is available (skip the cross-check test if it is not).
@@ -426,7 +438,7 @@ Working CLI now:
   `docs/STYLE.md`. `dev` extra = pytest + ruff.
 - **D8 (process):** agents must ask the user when unsure and must request
   user review/feedback for every GUI page/dialog/widget before marking it done
-  (see `AGENTS.md` â†’ "Asking the user & checkpoints"). Record feedback and
+  (see `AGENTS.md` → "Asking the user & checkpoints"). Record feedback and
   agreed decisions in this file.
 - **D9 (Stage 0):** `ProgressEvent` is defined once in `core/models.py`
   (frozen dataclass with `fraction`) and re-exported from `core/events.py`
@@ -519,7 +531,7 @@ Working CLI now:
   / `CsfParams` / `TuningVariant` support `to_dict`/`from_dict` for Stage 7
   persistence.
 
-- **D23 (Stage 5):** GUI architecture â€” PySide6 only under `gui/`; pages are
+- **D23 (Stage 5):** GUI architecture — PySide6 only under `gui/`; pages are
   Qt widgets driven by a Qt-free `WizardState`; all heavy work runs in a
   `TaskController` (QThread + `_TaskWorker`) calling pure task functions in
   `gui/workers.py` that wrap `prepare_dataset` / `run_pipeline` /
@@ -530,12 +542,12 @@ Working CLI now:
   helpers (plus its own modules), never `geo/`/`tiling/`/`lidar/` internals
   directly, except `config.settings.qet1_available` for display and
   `config.settings.load/save`.
-- **D24 (Stage 5):** Wizard flow and defaults â€” step 1 collects source folder,
+- **D24 (Stage 5):** Wizard flow and defaults — step 1 collects source folder,
   dataset name (auto-filled from folder until edited) and output root
   (default `Path.cwd()/"out"`); work dir is `<out>/.heightpipe/<name>`. Step 2
   inspects in a background thread with classification histograms, applies
   fixes via `PrepareRequest` (EPSG only required when missing/inconsistent,
-  NoData override, feetâ†’metres, LiDAR ground classes `2` default, engine
+  NoData override, feet→metres, LiDAR ground classes `2` default, engine
   `laspy` default and only `laspy`/`cloudcompare-csf`/`pdal-csf` exposed in
   the Stage 5 combo, cell size 1.0, cell value min/avg, empty fill
   nodata/nearest) and builds the DEM before Next is allowed. Step 3 defaults
@@ -557,10 +569,10 @@ Working CLI now:
   viewport styled via the app stylesheet (never `viewport().setStyleSheet`,
   which cascades to and breaks child button backgrounds). Word-wrapped labels
   get `QSizePolicy.Ignored` horizontally so long paths do not force page width.
-  Default window is 1000Ã—900 (min 840Ã—620). The `prepare` progress bar is
+  Default window is 1000×900 (min 840×620). The `prepare` progress bar is
   only shown while preparing; log sink lines are timestamped in
   `core/logging_setup.py`; tile progress messages are rendered as
-  `tile x=â€¦, y=â€¦` by `gui/workers.format_progress`.
+  `tile x=…, y=…` by `gui/workers.format_progress`.
 
 - **D27 (Stage 5 review round 2, deferred):** the user asked to **not**
   implement the round 2 polish issues now; they belong to the polishing stage
@@ -579,14 +591,14 @@ Working CLI now:
   highlight `(230,45,160,190)` for tile views. `load_tile` infers PNG/QET1
   from suffix, computes per-tile stats, and reports QET1 scale/error limit/grid
   residual. Profiles use pixel-center `(col,row)` coordinates with bilinear
-  interpolation (NoData contributes a gap) and distance = pixel distance Ã—
+  interpolation (NoData contributes a gap) and distance = pixel distance ×
   cell size. Preview map model lives in `pipeline/preview_stage.py` (reads
   tiling state + filesystem) and classifies planned tiles as ready/empty/
   overflow/failed/missing; `TileOutcome.to_failure_dict()` now stores
   `min_elevation`/`max_elevation` so overflow tiles show their range.
-- **D29 (Stage 6-7 wizard):** Wizard is dynamic: Source â†’ Inspect & fixes â†’
+- **D29 (Stage 6-7 wizard):** Wizard is dynamic: Source → Inspect & fixes →
   LiDAR tuning (only when `WizardState.has_lidar()`, auto-skipped for pure
-  rasters) â†’ Zoom & format â†’ Run â†’ Preview & map â†’ Verify report. Page
+  rasters) → Zoom & format → Run → Preview & map → Verify report. Page
   headings/numbering are updated from `MainWindow` (`set_step_heading`), and
   RunPage.validate requires a non-dry `state.last_run` before Preview/Verify.
   After a run, `state.last_run` / `state.verify_report` feed Preview and
@@ -612,10 +624,10 @@ Working CLI now:
   / check / radio-dot glyphs live in `gui/assets/` (package-data in
   `pyproject.toml`). Step 2 presents an "Optional fixes" summary computed by
   pure `gui.formatting.fixes_overview()` and hides irrelevant EPSG/NoData/flip
-  rows; the inspect page shows an indeterminate "Inspecting filesâ€¦" bar;
+  rows; the inspect page shows an indeterminate "Inspecting files…" bar;
   Start = fresh run, Resume is enabled when tiles already exist in the output
   folder (`formatting.dataset_has_tiles`). Verification emits throttled
-  `verify` progress events (`pipeline/verify_progress.py`, mapped to 93â€“100%
+  `verify` progress events (`pipeline/verify_progress.py`, mapped to 93–100%
   in `overall_percent`), INFO milestone logs and DEBUG per-tile logs
   (`pipeline/verify_checks.py`, split from `verify_stage.py`); the Run page
   Log group has a "Debug log" checkbox that reconfigures the GUI sink between
@@ -625,12 +637,12 @@ Working CLI now:
   until the user verifies light + dark mode.
 
 - **D33 (Stage 8 batch 2, maps/basemap):** all map views derive from
-  `MapCanvas` and use normalised Web-Mercator world coordinates `[0,1]Â²`
+  `MapCanvas` and use normalised Web-Mercator world coordinates `[0,1]²`
   (`gui/basemap.py`: `lonlat_to_world`, `tile_world_rect`, `ViewTransform`).
   `MapView` keeps the tile-grid semantics and gains wheel-zoom/drag-pan/click;
   the tile preview stays a separate `TileView` (side-by-side comparison kept).
   The basemap is optional OSM raster tiles (`https://tile.openstreetmap.org/{z}/
-  {x}/{y}.png`, attribution "Â© OpenStreetMap contributors"), enabled by
+  {x}/{y}.png`, attribution "© OpenStreetMap contributors"), enabled by
   `Settings.basemap_enabled` (default True, toggleable per page), fetched
   asynchronously through `QNetworkAccessManager`, cached under
   `<config_dir>/basemap_cache`, and switched to an offline plain-grid fallback
@@ -642,7 +654,7 @@ Working CLI now:
   (EPSG:4326 passed through, missing CRS skipped). `compute_source_footprints`
   falls back to the prepared DEM bounds (kind `prepared`) when nothing can be
   reprojected.
-- **D35 (Stage 8 batch 2, verify modes):** `Settings.verify_mode` âˆˆ
+- **D35 (Stage 8 batch 2, verify modes):** `Settings.verify_mode` ∈
   `full` (default, unchanged), `fast` (`verify_dataset(check_source=False)`: no
   per-tile source resampling), `skip` (no automatic verification;
   `RunResult.verify=None`, `verify_mode="skip"`, `ok` = tiling + bounds only, a
@@ -652,7 +664,7 @@ Working CLI now:
   `--no-verify` (alias for skip, wins if both given). `RunResult.to_dict()`
   includes `verify_mode`.
 - **D36 (Stage 8 batch 2, KI-14 root cause):** the re-verify freeze was the
-  verify browser table's `QHeaderView.ResizeToContents` (O(rowsÂ²) size hints on
+  verify browser table's `QHeaderView.ResizeToContents` (O(rows²) size hints on
   each refill of ~5500 rows), not a thread deadlock. Tables with many rows must
   use fixed/interactive column widths (see `TABLE_COLUMN_WIDTHS`). Independent
   hardening: `TaskController` never blocks the GUI thread in `_on_finished`
@@ -679,8 +691,8 @@ Working CLI now:
   (`ensure_output_root`) before tiling with a readable `TilingError`, and
   `reset_dem_dir` wraps OSError into `GeoError`; `cli.main` prints `error: ...`
   (exit 1) for OSError too. Performance on the real dataset (12 logical CPUs,
-  8â€“12 workers): prepare 3.94 s, tiling 10.64 s @8 workers (517 tiles/s),
-  9.88 s @12, 15.33 s @4, 128.9 MB PNG; QET1 39.5 MB (~3.3Ã— smaller); full
+  8–12 workers): prepare 3.94 s, tiling 10.64 s @8 workers (517 tiles/s),
+  9.88 s @12, 15.33 s @4, 128.9 MB PNG; QET1 39.5 MB (~3.3× smaller); full
   verify 29.4 s vs fast 5.4 s (4703 tiles); resume of 100 deleted tiles 5.94 s.
   Defaults kept (`workers=None` = all CPUs was fastest; GDAL cache 512 MB;
   no speculative batching changes).
@@ -688,7 +700,7 @@ Working CLI now:
 ## Known gotchas / hints
 
 - The verify browser table must never use `QHeaderView.ResizeToContents` (or
-  call `setItem` in a loop with it enabled): 5500 rows Ã— 7 columns makes every
+  call `setItem` in a loop with it enabled): 5500 rows × 7 columns makes every
   refill quadratic and freezes the GUI thread at 100% (KI-14). Use fixed widths
   + `setUpdatesEnabled(False)` + `blockSignals(True)`; `test_gui_qt_widgets.py`
   guards the refill time (< 3 s; currently ~0.1 s).
@@ -699,7 +711,7 @@ Working CLI now:
   work when `MapView`/`FootprintView` actually paints and the layer is enabled;
   tile errors are swallowed and the store goes offline after 3 network failures.
   Unit/offscreen tests pass `online=False`/`set_basemap(False)` or only use a
-  disk-cached tile â€” never hit the network.
+  disk-cached tile — never hit the network.
 - `HEIGHTPIPE_BASEMAP=off` (or `0/false/no/none`) disables online basemap
   fetching without touching settings. The disk cache lives under the config dir
   (`%APPDATA%/heightpipe/basemap_cache/<z>/<x>/<y>.png`).
@@ -719,11 +731,11 @@ Working CLI now:
   (or `.qet1` after its own conversion). Our output must match that.
 - Reference tiler constants: web-mercator half-circumference
   `20037508.3427892439067364`; tile span = `2 * that / 2**zoom`; default
-  resampling `near`; tiles are 256Ã—256 read via a 1024Ã—1024 query then
+  resampling `near`; tiles are 256×256 read via a 1024×1024 query then
   downscaled; all-transparent tiles are skipped.
-- QET1 scale 4 covers Â±8191.75 m; overflow tiles must be reported (with the
+- QET1 scale 4 covers ±8191.75 m; overflow tiles must be reported (with the
   tile's min/max elevation) and skipped, never silently corrupted.
-- `osgeo` (GDAL) is installed into the project venv explicitly â€” do not add it
+- `osgeo` (GDAL) is installed into the project venv explicitly — do not add it
   to `pyproject.toml` dependencies. On Windows, `uv pip install gdal` tries to
   build from sdist and fails (no MSVC / no PyPI wheels); download the cp312
   wheel from `github.com/cgohlke/geospatial-wheels/releases` and install that
@@ -743,10 +755,10 @@ Working CLI now:
   smoke test") and `docs/REFERENCE.md`. Outputs go to git-ignored `out/`;
   use `--name SampleProvider` for PNG and a different name (e.g.
   `SampleProviderQ`) for QET1 so formats never mix. The first real PNG run
-  exposed the skipped-empty verify bug fixed in D19 â€” rerun this smoke test
+  exposed the skipped-empty verify bug fixed in D19 — rerun this smoke test
   after every prepare/tile/bounds/verify change.
 - GDAL 3.13 raises `RuntimeError` from `SpatialReference.ImportFromWkt` /
-  `ImportFromEPSG` instead of returning an error code â€” `geo/crs.py` wraps
+  `ImportFromEPSG` instead of returning an error code — `geo/crs.py` wraps
   both in try/except. `band.ComputeStatistics(False)` also raises
   `RuntimeError` for all-NoData bands; `stats.py` treats that as an empty
   raster (returns `None`).

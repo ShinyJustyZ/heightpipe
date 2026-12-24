@@ -180,24 +180,22 @@ argument construction (no subprocess); missing-binary handling.
 
 ## Stage 5 — GUI foundation
 
-> **Status (built, awaiting user review):** implementation + automated
-> pre-checks are done; boxes stay unchecked until the user reviews the pages
-> and dialogs (launch `.venv\Scripts\python.exe -m heightpipe`, checklist in
-> `docs/gui-smoke.md`).
+> **Status:** built, reviewed by the user and signed off (the later polish
+> items were tracked as KI-1 … KI-18 and closed in Stage 8).
 
 **Files:** `gui/app.py`, `gui/main_window.py`, `gui/workers.py`,
 `gui/settings_dialog.py`, `gui/pages/source_page.py`, `inspect_page.py`,
 `zoom_page.py`, `run_page.py`, `__main__.py`.
 
 **Deliverables**
-- [ ] `gui/app.py` + `__main__.py`: QApplication bootstrap, main window.
-- [ ] `gui/main_window.py`: wizard shell (page stack), menu, settings dialog.
-- [ ] `gui/workers.py`: Qt ↔ core bridge (progress signals, cancel, error
+- [x] `gui/app.py` + `__main__.py`: QApplication bootstrap, main window.
+- [x] `gui/main_window.py`: wizard shell (page stack), menu, settings dialog.
+- [x] `gui/workers.py`: Qt ↔ core bridge (progress signals, cancel, error
   dialog); no core logic in GUI.
-- [ ] Pages: source (folder(s), dataset name), inspect (summary + one-click
+- [x] Pages: source (folder(s), dataset name), inspect (summary + one-click
   fixes), zoom (auto zoom, tile count, estimated size, format selector default
   PNG / QET1 opt-in), run (progress, ETA, failures, log pane, cancel/resume).
-- [ ] Settings dialog: output format (QET1 disabled if `zstandard` missing),
+- [x] Settings dialog: output format (QET1 disabled if `zstandard` missing),
   QET1 scale + zstd level, workers.
 
 **Acceptance:** GUI runs end-to-end on the synthetic fixture in both formats;
@@ -212,24 +210,22 @@ UI stays responsive; cancel stops workers; errors are readable dialogs;
 
 ## Stage 6 — Preview & maps
 
-> **Status (built, awaiting user review):** preview core, map/tile widgets and
-> preview page are implemented and pass automated/offscreen checks; boxes stay
-> unchecked until the user reviews the preview/map views and feedback is
-> addressed (see `docs/gui-smoke.md`).
+> **Status:** built, reviewed by the user and signed off (map/preview polish
+> followed in Stage 8, KI-9 … KI-12).
 
 **Files:** `preview/hillshade.py`, `preview/colormap.py`, `preview/tiles.py`,
 `preview/profile.py`, `gui/widgets/tile_view.py`, `gui/widgets/map_view.py`,
 `gui/pages/preview_page.py`.
 
 **Deliverables**
-- [ ] `preview/hillshade.py`, `preview/colormap.py`: elevation → RGBA preview.
-- [ ] `preview/tiles.py`: decode PNG or QET1 tile into elevation + nodata for
+- [x] `preview/hillshade.py`, `preview/colormap.py`: elevation → RGBA preview.
+- [x] `preview/tiles.py`: decode PNG or QET1 tile into elevation + nodata for
   preview; per-tile stats.
-- [ ] `preview/profile.py`: cross-section along a drawn line.
-- [ ] `gui/widgets/tile_view.py`: tile preview, zoom/pan, NoData/overflow
+- [x] `preview/profile.py`: cross-section along a drawn line.
+- [x] `gui/widgets/tile_view.py`: tile preview, zoom/pan, NoData/overflow
   highlighting.
-- [ ] `gui/widgets/map_view.py`: tile grid over bounds rectangle, click tile.
-- [ ] `gui/pages/preview_page.py`: sample tiles, profile, bounds overlay.
+- [x] `gui/widgets/map_view.py`: tile grid over bounds rectangle, click tile.
+- [x] `gui/pages/preview_page.py`: sample tiles, profile, bounds overlay.
 
 **Acceptance:** preview works for both formats and matches the source DEM
 visually; void tiles highlighted; overflow tiles flagged with min/max;
@@ -242,20 +238,19 @@ profile interpolation.
 
 ## Stage 7 — GUI verify & LiDAR tuning panel
 
-> **Status (built, awaiting user review):** verify report/browser, LiDAR tuning
-> stage (auto-skipped for raster-only inputs), controllers and offscreen checks
-> are implemented; boxes stay unchecked until user review/sign-off.
+> **Status:** built, reviewed by the user and signed off (verify/tuning polish
+> followed in Stage 8, KI-8 and KI-12 … KI-14).
 
 **Files:** `gui/pages/verify_page.py`, `gui/pages/lidar_page.py`,
 `gui/controllers/` (testable controller functions).
 
 **Deliverables**
-- [ ] `verify_page.py`: verification report, per-tile error browser, bounds
+- [x] `verify_page.py`: verification report, per-tile error browser, bounds
   display + copy button.
-- [ ] `lidar_page.py`: classification code picker (histogram), ground filter
+- [x] `lidar_page.py`: classification code picker (histogram), ground filter
   params (scene, cloth resolution, threshold), sample tile selector,
   run-on-sample with before/after hillshade + profile preview, accept → config.
-- [ ] Wire LiDAR stage into the wizard (auto-skipped for pure raster inputs).
+- [x] Wire LiDAR stage into the wizard (auto-skipped for pure raster inputs).
 
 **Acceptance:** classified LAS flows through GUI from LAS to tiles + bounds
 with preview; unclassified tuning panel shows visible improvement and persists
@@ -269,11 +264,11 @@ logic separated from widgets and tested.
 
 ## Stage 8 — Polish, docs, packaging
 
-> **Status:** batch 1 (KI-1 … KI-8) fixed and **user-verified** (boxes ticked
-> in `docs/KNOWN-ISSUES.md`). Batch 2 (KI-9 … KI-18) and the remaining
-> deliverables below are implemented and automated/offscreen-verified; **user
-> verification of KI-9 … KI-18 in light + dark mode is pending** (checklist:
-> `docs/gui-smoke.md`), so those KNOWN-ISSUES boxes stay open until confirmed.
+> **Status (complete):** batch 1 (KI-1 … KI-8) and batch 2 (KI-9 … KI-18) are
+> fixed and **user-verified** in light and dark mode (all boxes ticked in
+> `docs/KNOWN-ISSUES.md`); all remaining Stage 8 deliverables are done. The
+> user accepted the app without walking the smoke checklist item by item;
+> follow-up feedback is expected later and will be logged as new items.
 
 **Deliverables**
 - [x] GUI polish pass: fix deferred issues KI-1 … KI-8 from
@@ -291,8 +286,8 @@ logic separated from widgets and tested.
 - [x] Final QA on one real country dataset in both formats.
 - [x] Rerun the real-data smoke test (`../sample_provider_dataset_tiff`) and
   record results in `docs/STATUS.md`.
-- [ ] Stage 8 batch 2 user verification (KI-9 … KI-18 on screen in light and
-  dark mode) — pending; tick `docs/KNOWN-ISSUES.md` KI-9 … KI-18 afterwards.
+- [x] Stage 8 batch 2 user verification (KI-9 … KI-18 on screen in light and
+  dark mode) — user-verified; `docs/KNOWN-ISSUES.md` KI-9 … KI-18 ticked.
 
 **Acceptance:** fresh environment installs/runs from README; real dataset
 tiles + bounds accepted by the downstream processor; resume after kill works.

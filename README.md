@@ -134,16 +134,15 @@ explains that verification was skipped and lets you run it.
 
 ## Status
 
-Stages 0–7 are implemented and have been reviewed; the headless core/CLI and
-GUI are feature-complete for the current scope (GeoTIFF/IMG rasters and
-classified LAS/LAZ LiDAR; XYZ/ASC/TIN remain future work). Stage 8 polish is
-implemented: batch 1 (KI-1 … KI-8) is user-verified; batch 2 (KI-9 … KI-18:
-pre-run source footprint map, basemap, pan/zoom map, profile hover readout,
-sortable OK tiles, re-verify freeze fix, zstd hints, verification modes,
-group-box titles) is implemented and awaiting user verification — see
-[`docs/KNOWN-ISSUES.md`](docs/KNOWN-ISSUES.md) and
-[`docs/STATUS.md`](docs/STATUS.md). The real provider dataset is tiled and
-verified in both formats (see below).
+**Stages 0–8 are complete.** The headless core/CLI and GUI are
+feature-complete for the current scope (GeoTIFF/IMG rasters and classified
+LAS/LAZ LiDAR; XYZ/ASC/TIN remain future work). Stage 8 polish — batch 1
+(KI-1 … KI-8) and batch 2 (KI-9 … KI-18: pre-run source footprint map, basemap,
+pan/zoom map, profile hover readout, sortable OK tiles, re-verify freeze fix,
+zstd hints, verification modes, group-box titles) — is user-verified in light
+and dark mode; all items in [`docs/KNOWN-ISSUES.md`](docs/KNOWN-ISSUES.md) are
+closed. See [`docs/STATUS.md`](docs/STATUS.md) for live details. The real
+provider dataset is tiled and verified in both formats (see below).
 
 Known limitations: external CloudCompare/PDAL cloth-filter engines are optional
 and not installed on the development machine (classified LAS/LAZ works via
