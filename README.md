@@ -5,17 +5,22 @@ height data (GeoTIFF/IMG rasters and classified LiDAR LAS/LAZ; XYZ/ASC/TIN
 sources are planned) into web-mercator elevation tiles and a bounds file for
 Terra++ / TerraPlusMinus custom terrain datasets.
 
-- **Default output:** Terrarium RGBA PNG tiles (256×256, XYZ).
-- **Opt-in output:** QET1 binary tiles (zstd-compressed int16 deltas; requires
-  `zstandard` + `numpy`). Preview, resume, validation and verification work for
-  both formats.
+- **Default output:** Terrarium RGBA PNG tiles (256×256, XYZ) — natively
+  supported by TerraPlusMinus, TerraPlusPlus and other standard tools.
+- **Advanced, hidden-by-default output:** QET1 binary tiles (zstd-compressed
+  int16 deltas; requires `zstandard` + `numpy`). QET1 is a custom format that
+  needs a custom loader — it does **not** work on regular/official T+- builds;
+  the app developer Shiny provides custom T+- builds that bundle the loader.
+  Enable **Settings → Advanced formats → Show advanced QET1 format** to reveal
+  QET1 in the GUI. Preview, resume, validation and verification work for both
+  formats, and the CLI still accepts `--format qet1` directly.
 - **Never touches `heights.json` / `heights.json5`** — outputs are tiles +
   `bounds.txt` in the layout the Pterodactyl processor already consumes.
 
 ```
 <out>/<DatasetName>/
   bounds.txt          # minX: ..., minZ: ..., maxX: ..., maxZ: ...  (EPSG:4326)
-  <zoom>/<x>/<y>.png  # or <y>.qet1 when QET1 is selected
+  <zoom>/<x>/<y>.png  # default; <y>.qet1 only with advanced QET1 / CLI qet1
 ```
 
 ## Quickstart
@@ -52,8 +57,10 @@ Zoom & format → Run → Preview & map → Verify report**:
    (EPSG, NoData, flip, feet→metres, LiDAR ground filter) on working copies
    only, then **Prepare DEM**.
 3. Review the planned tile grid + bounds on the pre-run map, choose zoom and
-   PNG/QET1, then **Start run** (fresh) or **Resume interrupted run** (valid
-   existing tiles are reused).
+   output format (Terrarium PNG by default; QET1 appears only after enabling
+   **Show advanced QET1 format** in Settings), then **Start run** (fresh) or
+   **Resume interrupted run** (valid existing tiles are reused). With the opt-in
+   off, the wizard shows no QET1 cards, controls, hints or `.qet1` paths.
 4. Step 4 lets you choose how much **post-run verification** runs (Full, Fast
    or Skip).
 5. Preview tiles on the pan/zoom map, draw cross-section profiles and hover the
@@ -80,7 +87,7 @@ Manual checklist: [`docs/gui-smoke.md`](docs/gui-smoke.md).
 # One-shot run: prepare -> tile -> bounds.txt -> verify
 .venv\Scripts\python.exe -m heightpipe.cli run --source .\data\my_source --out out --name MyDataset --format png --workers 8
 
-# QET1 (use a separate --name; never mix formats in one folder)
+# QET1 from the CLI (advanced/custom-loader format; use a separate --name)
 .venv\Scripts\python.exe -m heightpipe.cli run --source .\data\my_source --out out --name MyDatasetQ --format qet1 --scale 4 --workers 8
 
 # Verify an existing dataset later (bounds/layout/decode; add --source for round-trip error)
@@ -95,28 +102,36 @@ Useful `run` flags: `--zoom`, `--scale` (QET1), `--zstd-level` (1–22, default
 
 ## PNG vs QET1 — which to use?
 
-| | Terrarium PNG (default) | QET1 (opt-in) |
+| | Terrarium PNG (default) | QET1 (advanced, opt-in) |
 |---|---|---|
-| Availability | Always (Pillow) | Needs optional `zstandard` |
+| Compatibility | Natively supported by TerraPlusMinus, TerraPlusPlus and other standard tools | Custom format that needs a custom loader; works only in Shiny's custom T+- builds that bundle the loader — **not** in official T+- builds |
+| Availability | Always (Pillow) | Enable **Settings → Show advanced QET1 format**; needs optional `zstandard` |
 | Tile size | 256×256 RGBA | 256×256 int16 deltas + NoData bitmask |
 | Precision | 1/256 m ≈ 0.0039 m quantization | `1/scale` m (scale 4 = 0.25 m) |
 | Elevation range | −32768 … 32767.996 m | ±32767/scale m (scale 4: ±8191.75 m) |
 | Typical tile size (real DTM) | ~27 KB | ~8.4 KB at scale 4 (≈3.3× smaller) |
-| Best for | Maximum compatibility, general terrain | Smaller packs (mobile/embedded clients), larger datasets |
+| Best for | Maximum compatibility, general terrain | Smaller packs for custom-loader T+- builds, larger datasets |
 
-Both formats are first-class in preview, resume, validation and verification.
-One format per output folder: tiles are `<y>.png` or `<y>.qet1`, never mixed in
-the same dataset folder (use a different `--name` for each). Tiles outside the
-format's numeric range are rejected and reported (never silently corrupted); for
-QET1 with large elevations use a lower `--scale`.
+Both formats are first-class in preview, resume, validation and verification,
+and the CLI still exposes `--format qet1` explicitly. One format per output
+folder: tiles are `<y>.png` or `<y>.qet1`, never mixed in the same dataset
+folder (use a different `--name` for each). Tiles outside the format's numeric
+range are rejected and reported (never silently corrupted); for QET1 with large
+elevations use a lower `--scale`.
+
+The GUI treats QET1 as an advanced option: it is hidden by default, and if an
+old settings file selected QET1 without the opt-in (or `zstandard` is missing)
+the GUI falls back to PNG. The format list/cards are data-driven so additional
+formats can be added later.
 
 ### zstd level (QET1)
 
-`--zstd-level` / the Settings spin box / Step 3 QET1 controls accept 1–22
-(default 3). The level only controls compression: lower = faster tiling and
-larger files, higher = smaller files but slower. **Tile precision/elevation
-accuracy is unaffected.** Rough guide: 1–5 fast, 3 = balanced default, 9–12
-smaller, 13+ slow.
+`--zstd-level` / the Settings spin box / Step 3 QET1 controls (shown only after
+enabling advanced QET1 in Settings and selecting QET1) accept 1–22 (default 3).
+The level only controls compression: lower = faster tiling and larger files,
+higher = smaller files but slower. **Tile precision/elevation accuracy is
+unaffected.** Rough guide: 1–5 fast, 3 = balanced default, 9–12 smaller, 13+
+slow.
 
 ### Verification modes (post-run)
 
@@ -126,8 +141,9 @@ smaller, 13+ slow.
 - **full** (default, unchanged): checks bounds.txt, layout, expected/missing/
   corrupt tiles, decodes every tile, and samples the source DEM per tile to
   report elevation round-trip error (slowest).
-- **fast**: bounds/layout/decode/NoData/QET1-precision checks only; skips the
-  source DEM sampling (several times faster on large datasets).
+- **fast**: bounds/layout/decode/NoData checks plus QET1 precision when verifying
+  QET1 output; skips the source DEM sampling (several times faster on large
+  datasets).
 - **skip**: no automatic verification; tiles + bounds.txt are written and the
   Verify report page (or `verify` CLI command) can check the output later in
   full mode.
@@ -164,7 +180,7 @@ files (ignored by resume) but never partial tiles.
 | [`AGENTS.md`](AGENTS.md) | Working rules, invariants, architecture, env setup |
 | [`docs/STATUS.md`](docs/STATUS.md) | Live snapshot: done, next task, decisions, gotchas, measured results |
 | [`docs/gui-smoke.md`](docs/gui-smoke.md) | Manual GUI smoke checklists (Stages 5–7 + Stage 8 batch 2) |
-| [`docs/KNOWN-ISSUES.md`](docs/KNOWN-ISSUES.md) | Deferred/fixed GUI polish issues (KI-1 … KI-18) |
+| [`docs/KNOWN-ISSUES.md`](docs/KNOWN-ISSUES.md) | Open/fixed GUI polish issues (KI-1 … KI-29) |
 | [`docs/PACKAGING.md`](docs/PACKAGING.md) | Environment, packaging and release checklist |
 | [`PLAN.md`](PLAN.md) | Staged build plan with checkboxes and acceptance criteria |
 | [`docs/REFERENCE.md`](docs/REFERENCE.md) | Condensed formulas, formats, reference script map |

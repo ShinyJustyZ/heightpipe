@@ -218,7 +218,7 @@ class RunPage(WizardPage):
             self._sync_buttons(running=self.controller.is_running)
             self._sync_map()
             return
-        fmt = self.state.settings.output_format
+        fmt = self.state.active_format()
         zoom = self.state.zoom if self.state.zoom is not None else prepared.zoom
         try:
             estimate = estimate_plan(prepared.bounds, zoom, fmt)
@@ -273,7 +273,7 @@ class RunPage(WizardPage):
             fmt = (
                 last.tiling.format_name
                 if getattr(last, "tiling", None) is not None
-                else self.state.settings.output_format
+                else self.state.active_format()
             )
             model = build_preview_model(last.dataset_dir, last.plan, fmt)
         except (HeightPipeError, OSError, ValueError) as exc:
@@ -298,12 +298,13 @@ class RunPage(WizardPage):
         if index >= 0:
             self.verify_mode_combo.setCurrentIndex(index)
         self._updating_verify_mode = False
+        precision_note = " and QET1 precision" if self.state.active_format() == "qet1" else ""
         hints = {
             "full": "Full (default, same as before): checks bounds.txt, expected/missing/"
             "corrupt tiles, decodes every tile, then samples the source DEM to report each "
             "tile's elevation round-trip error. Slowest.",
-            "fast": "Fast: checks bounds.txt, layout, decodes every tile and reports NoData % "
-            "and QET1 precision, but skips the slow source-DEM sampling (no round-trip error).",
+            "fast": "Fast: checks bounds.txt, layout, decodes every tile and reports NoData %"
+            f"{precision_note}, but skips the slow source-DEM sampling (no round-trip error).",
             "skip": "Skip: writes tiles + bounds.txt with no automatic verification. Run it "
             "later on the Verify report page (Run verification again) or with the verify "
             "command.",
@@ -467,7 +468,12 @@ class RunPage(WizardPage):
                 "Run complete — review the result and issues below.", "warning"
             )
         if result is not None:
-            text = summarize_run_result(result, self.state.settings.output_format)
+            result_fmt = (
+                result.tiling.format_name
+                if getattr(result, "tiling", None) is not None
+                else self.state.active_format()
+            )
+            text = summarize_run_result(result, result_fmt)
             self.result_stats.set_stats(run_result_stats(result))
         else:
             text = "Run complete."

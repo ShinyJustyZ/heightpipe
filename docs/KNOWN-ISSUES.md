@@ -13,8 +13,9 @@ Status legend: `[ ]` open · `[x]` fixed and verified.
 > also **user-verified** ("Everything else looks fine"). Full entries for the
 > old closed items were trimmed from this file on purpose.
 >
-> **Open (saved for a future session — do not start mid-session unless asked):**
-> **KI-27, KI-28, KI-29** below.
+> **Open — implemented, awaiting user on-screen verification (light + dark):**
+> **KI-27, KI-28, KI-29** below. They are unticked until the user confirms the
+> fixes on screen; then tick them and record the result in `docs/STATUS.md`.
 
 ## Closed archive (KI-1 … KI-26)
 
@@ -54,9 +55,14 @@ Full detail, implementation notes and verification history are in
   `QComboBox QAbstractItemView::item` padding/min-height, combo drop-down width,
   and `QMenu` padding/separators; verify the popup's size hint / item count
   (no phantom item) rather than only styling it away.
-- **Not started.** Do this in a fresh session; re-check screenshots on screen
-  (the bug does not show in the offscreen `grab()` screenshots used for the
-  polish batch).
+- **Implemented (awaiting user on-screen verification):** `gui/theme.py`
+  `build_style()` now installs a `QProxyStyle` that forces
+  `SH_ComboBox_Popup = 0`, so Fusion/QSS can no longer construct combo popups
+  with phantom scroller widgets that stole height and left an empty entry /
+  cut-off rows. Popup height now always matches the real item rows in plain
+  dialogs and scroll areas; long lists still scroll normally. Regression tests
+  in `tests/unit/test_gui_theme_widgets.py` (`test_combo_popup_fits_items_*`,
+  `test_theme_disables_fusion_combo_menu_popup_mode`).
 
 ### [ ] KI-28 — Integer spin-box arrow boxes clash with the blue focus border
 
@@ -77,7 +83,15 @@ Full detail, implementation notes and verification history are in
 - **Expected:** implement cleanly for enabled, hover, focus and disabled states;
   verify the 34px field height, arrow glyphs and focus border in light and dark
   mode. Add/update QSS regression checks if sensible.
-- **Not started.**
+- **Implemented (awaiting user on-screen verification):** `gui/theme.py` now
+  styles `QSpinBox`/`QDoubleSpinBox` separately from line edits/combos: 34 px
+  tall via `min-height`/`max-height: 20px` + padding, arrow buttons anchored to
+  the border with 1 px inset (2 px on focus), only the up button's top-right
+  and the down button's bottom-right corners rounded (`border-*-radius: 5px`,
+  4 px on focus); the 2 px blue focus border now wraps the whole field
+  including arrow boxes. Hover/disabled states retained. Regression checks in
+  `tests/unit/test_gui_theme.py` and `tests/unit/test_gui_theme_widgets.py`
+  (`test_spin_boxes_are_34px_*`).
 
 ### [ ] KI-29 — Make QET1 an advanced, hidden-by-default format; clarify PNG vs QET1
 
@@ -113,4 +127,28 @@ Full detail, implementation notes and verification history are in
   - When off, force/fallback to PNG safely if settings previously had QET1
     selected; hide QET1 controls/hints/output paths everywhere in the wizard.
   - Update README/docs and add tests for visibility/fallback/no-relic behavior.
-- **Not started.**
+- **Implemented (awaiting user on-screen verification):**
+  - `Settings.show_advanced_qet1` (default `False`, validated, persisted) +
+    `Settings.effective_output_format(available=...)` fallback to PNG when the
+    opt-in is off or `zstandard` is unavailable.
+  - `gui/format_choices.py`: data-driven format catalog (PNG native/standard
+    T+-; QET1 advanced/custom loader/Shiny custom builds, not official T+-
+    builds) used by Step 3 cards and the Settings combo, so more formats can
+    be added later.
+  - Settings dialog: "Show advanced QET1 format (custom loader required)"
+    opt-in with Shiny/custom-loader explanation; when off the combo lists only
+    PNG and QET1 scale/zstd rows, precision text, hints and `.qet1` notes are
+    hidden; old `output_format="qet1"` without opt-in falls back to PNG; QET1
+    is not offered when `zstandard` is missing.
+  - Step 3: shows only the Terrarium PNG card ("Works with standard T+-") by
+    default; with opt-in shows the QET1 card badged "Advanced · Custom loader
+    required" and its scale/zstd/precision controls only when QET1 is chosen;
+    no QET1 size hint/note/output path in PNG-only mode. Layout refreshes so
+    wrapped cards do not clip inside the scroll area.
+  - Rest of wizard: MainWindow title/status/About, Run fast-mode hint and the
+    Verify precision column are QET1-free in PNG-only mode; state/run/verify
+    use the effective format. CLI `--format qet1` unchanged.
+  - Docs updated (README PNG-vs-QET1 table/compat, `docs/REFERENCE.md`,
+    `AGENTS.md` invariant 1). Tests: `tests/unit/test_gui_advanced_qet1.py`,
+    `test_gui_theme_widgets.py`, `test_gui_theme.py`, `test_settings.py`,
+    updated `test_gui_qt_widgets.py`.

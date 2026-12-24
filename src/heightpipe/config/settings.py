@@ -25,6 +25,7 @@ class Settings:
     """User-adjustable settings; the output format is stored as its string value."""
 
     output_format: str = defaults.DEFAULT_OUTPUT_FORMAT
+    show_advanced_qet1: bool = defaults.DEFAULT_SHOW_ADVANCED_QET1
     qet1_scale: int = defaults.DEFAULT_QET1_SCALE
     zstd_level: int = defaults.DEFAULT_ZSTD_LEVEL
     resampling: str = defaults.DEFAULT_RESAMPLING
@@ -49,6 +50,10 @@ class Settings:
             raise ConfigError(
                 f"output_format must be one of {defaults.ALLOWED_OUTPUT_FORMATS}, "
                 f"got {self.output_format!r}"
+            )
+        if not isinstance(self.show_advanced_qet1, bool):
+            raise ConfigError(
+                f"show_advanced_qet1 must be a boolean, got {self.show_advanced_qet1!r}"
             )
         if (
             not isinstance(self.qet1_scale, int)
@@ -132,6 +137,16 @@ class Settings:
     def to_dict(self) -> dict[str, Any]:
         """Return a plain dict suitable for JSON serialization."""
         return asdict(self)
+
+    def effective_output_format(self, *, available: bool | None = None) -> str:
+        """Format the GUI should actually use; hidden or unavailable QET1 falls back to PNG."""
+        if self.output_format != "qet1":
+            return self.output_format
+        if not self.show_advanced_qet1:
+            return "png"
+        if available is not None and not available:
+            return "png"
+        return "qet1"
 
 
 def _is_http_url(value: str) -> bool:

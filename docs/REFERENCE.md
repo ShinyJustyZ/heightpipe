@@ -38,7 +38,8 @@ reference folder. Source files are listed at the end.
   to a 1024×1024 query window from the source, downscaled to 256×256 with the
   chosen resampling algorithm (`near` default, "most accurate colors").
 - Skip tiles whose alpha/valid mask is entirely NoData.
-- Output names: `<out>/<DatasetName>/<zoom>/<x>/<y>.png` (or `.qet1`).
+- Output names: `<out>/<DatasetName>/<zoom>/<x>/<y>.png` (or `.qet1` when
+  advanced QET1 is explicitly enabled).
 
 ### C. Terrarium PNG encoding (default format)
 
@@ -57,7 +58,13 @@ Output is a 256×256 RGBA PNG. (Reference `ColorRamp` builds a LUT per 1/256 m
 and runs `gdal.DEMProcessing color-relief`; we compute the formula directly
 with numpy per tile — same result, no LUT, avoids the Linux alpha-LUT bug.)
 
-### D. QET1 format (opt-in)
+### D. QET1 format (advanced, opt-in; custom loader required)
+
+QET1 is not read natively by official TerraPlusMinus/TerraPlusPlus builds: it
+needs a custom loader, and Shiny's custom T+- builds bundle one. In the GUI it
+is hidden by default and only appears after **Settings → Show advanced QET1
+format**; Terrarium PNG is the default/interoperable format. The CLI still
+accepts `--format qet1` explicitly.
 
 All multi-byte ints little-endian.
 

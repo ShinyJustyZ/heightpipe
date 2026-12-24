@@ -1,4 +1,4 @@
-"""Settings dialog: output format (QET1 disabled without zstandard), QET1 params, verification."""
+"""Settings dialog: formats (advanced QET1 opt-in), QET1 params, verification and map options."""
 
 from __future__ import annotations
 
@@ -25,6 +25,11 @@ from heightpipe.config import defaults
 from heightpipe.config import settings as settings_io
 from heightpipe.config.settings import Settings
 from heightpipe.core.errors import ConfigError, HeightPipeError
+from heightpipe.gui.format_choices import (
+    QET1_ADVANCED_HINT,
+    QET1_INSTALL_HINT,
+    visible_format_choices,
+)
 from heightpipe.gui.widgets.wrapping import apply_wrapping_label_policy
 
 VERIFY_MODE_ITEMS = (
@@ -56,10 +61,18 @@ BASEMAP_PROVIDER_HINT = (
     "folder per provider host. The attribution text/link and optional report-an-issue link are "
     "shown under every map; leave a link empty to show plain text or hide that link."
 )
+PNG_FORMAT_HINT = (
+    "PNG stores 1/256 m Terrarium elevations and works with standard TerraPlusMinus, "
+    "TerraPlusPlus and other tools."
+)
+QET1_FORMAT_HINT = (
+    "QET1 stores quantized int16 deltas for Shiny's custom-loader T+- builds; it is not "
+    "readable by official TerraPlusMinus builds."
+)
 
 
 class SettingsDialog(QDialog):
-    """Edit and persist user settings (format, QET1 scale/zstd, verification, workers, map)."""
+    """Edit and persist user settings (advanced QET1 opt-in, verification, workers, map)."""
 
     def __init__(self, settings: Settings, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -68,6 +81,7 @@ class SettingsDialog(QDialog):
         self._initial = settings
         self._new_settings: Settings | None = None
         self._qet1_available = settings_io.qet1_available()
+        self._advanced = bool(settings.show_advanced_qet1)
 
         root = QVBoxLayout(self)
         root.setContentsMargins(14, 12, 14, 12)
@@ -81,26 +95,21 @@ class SettingsDialog(QDialog):
         content_layout.setContentsMargins(4, 4, 10, 4)
         form = QFormLayout()
         form.setLabelAlignment(Qt.AlignmentFlag.AlignRight)
+        self._form = form
 
         self.format_combo = QComboBox()
-        self.format_combo.addItem("Terrarium PNG (default)", "png")
-        self.format_combo.addItem("QET1 — opt-in compact binary", "qet1")
-        if not self._qet1_available:
-            item = self.format_combo.model().item(1)
-            if item is not None:
-                item.setEnabled(False)
-            self.format_combo.setItemData(
-                1,
-                "QET1 requires the optional 'zstandard' package — install with "
-                '`uv pip install -e ".[qet1]"`',
-                Qt.ItemDataRole.ToolTipRole,
-            )
         form.addRow("Output format:", self.format_combo)
-
-        self.format_hint = self._hint(
-            "PNG stores 1/256 m Terrarium elevations; QET1 stores quantized int16 deltas."
-        )
+        self.format_hint = self._hint("")
         form.addRow("", self.format_hint)
+
+        self.advanced_check = QCheckBox("Show advanced QET1 format (custom loader required)")
+        self.advanced_check.setToolTip(QET1_ADVANCED_HINT)
+        self.advanced_check.setChecked(self._advanced)
+        self.advanced_check.toggled.connect(self._on_advanced_toggled)
+        form.addRow("Advanced formats:", self.advanced_check)
+        self.advanced_hint = self._hint(QET1_ADVANCED_HINT)
+        self.advanced_hint.setToolTip(QET1_ADVANCED_HINT)
+        form.addRow("", self.advanced_hint)
 
         self.scale_spin = QSpinBox()
         self.scale_spin.setRange(1, 1000)
@@ -187,10 +196,8 @@ class SettingsDialog(QDialog):
         buttons.rejected.connect(self.reject)
         root.addWidget(buttons)
 
-        selected = settings.output_format
-        if selected == "qet1" and not self._qet1_available:
-            selected = "png"
-        self.format_combo.setCurrentIndex(max(0, self.format_combo.findData(selected)))
+        selected = settings.effective_output_format(available=self._qet1_available)
+        self._populate_formats(selected)
         self.format_combo.currentIndexChanged.connect(self._sync_enabled)
         self.scale_spin.valueChanged.connect(self._update_scale_hint)
         self._sync_enabled()
@@ -210,6 +217,28 @@ class SettingsDialog(QDialog):
         """The saved settings after OK, or None if the dialog was cancelled."""
         return self._new_settings
 
+    def _populate_formats(self, selected: str) -> None:
+        choices = visible_format_choices(
+            show_advanced=self._advanced, qet1_available=self._qet1_available
+        )
+        self.format_combo.blockSignals(True)
+        self.format_combo.clear()
+        for choice in choices:
+            self.format_combo.addItem(choice.combo_label, choice.key)
+        index = self.format_combo.findData(selected)
+        self.format_combo.setCurrentIndex(index if index >= 0 else 0)
+        self.format_combo.blockSignals(False)
+
+    def _on_advanced_toggled(self, checked: bool) -> None:
+        self._advanced = bool(checked)
+        current = str(self.format_combo.currentData() or "png")
+        target = current if self._advanced else "png"
+        self._populate_formats(target)
+        self._sync_enabled()
+
+    def _set_row_visible(self, widget: QWidget, visible: bool) -> None:
+        self._form.setRowVisible(widget, visible)
+
     def _update_scale_hint(self, value: int | None = None) -> None:
         scale = int(value if value is not None else self.scale_spin.value())
         precision = 1.0 / scale
@@ -220,31 +249,50 @@ class SettingsDialog(QDialog):
         )
 
     def _sync_enabled(self, *_args: object) -> None:
-        qet1_selected = self.format_combo.currentData() == "qet1" and self._qet1_available
+        qet1_selected = (
+            self.format_combo.currentData() == "qet1" and self._advanced and self._qet1_available
+        )
         self.scale_spin.setEnabled(qet1_selected)
         self.zstd_spin.setEnabled(qet1_selected)
-        self._update_scale_hint()
+        for widget in (self.scale_spin, self.scale_hint, self.zstd_spin, self.zstd_hint):
+            self._set_row_visible(widget, qet1_selected)
+        if qet1_selected:
+            self._update_scale_hint()
+            self.format_hint.setText(QET1_FORMAT_HINT)
+        else:
+            self.format_hint.setText(PNG_FORMAT_HINT)
+        self._sync_qet1_note(qet1_selected)
+
+    def _sync_qet1_note(self, qet1_selected: bool) -> None:
+        if not self._advanced:
+            self.qet1_note.setText("")
+            self.qet1_note.setVisible(False)
+            return
         if not self._qet1_available:
-            self.qet1_note.setText(
-                "QET1 is unavailable because the optional 'zstandard' package is not installed. "
-                "PNG output is unaffected."
-            )
+            text = QET1_INSTALL_HINT
         elif qet1_selected:
-            self.qet1_note.setText(
+            text = (
                 "QET1 is opt-in per output folder: tiles are written as <y>.qet1 and never "
                 "mixed with PNG tiles in the same dataset folder."
             )
         else:
-            self.qet1_note.setText(
-                "Terrarium PNG is the default. Choose QET1 here to make it the default format; "
-                "the zoom page can still override it for one run."
+            text = (
+                "Advanced QET1 format is enabled above; choose QET1 as output format to use it. "
+                "PNG remains the safe default."
             )
+        self.qet1_note.setText(text)
+        self.qet1_note.setVisible(True)
 
     def _build_settings(self) -> Settings:
         workers_value = int(self.workers_spin.value())
+        show_advanced = bool(self.advanced_check.isChecked())
+        selected = str(self.format_combo.currentData() or "png")
+        if not show_advanced or not self._qet1_available:
+            selected = "png"
         return replace(
             self._initial,
-            output_format=str(self.format_combo.currentData() or "png"),
+            output_format=selected,
+            show_advanced_qet1=show_advanced,
             qet1_scale=int(self.scale_spin.value()),
             zstd_level=int(self.zstd_spin.value()),
             resampling=str(self.resampling_combo.currentData() or defaults.DEFAULT_RESAMPLING),

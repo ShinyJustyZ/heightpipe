@@ -35,9 +35,38 @@ def test_stylesheet_covers_theme_regressions():
         'QFrame#formatCard[selected="true"]',
         "QSlider::handle:horizontal",
         "QGroupBox#boundsCard",
+        "QSpinBox:focus::up-button",
+        "QSpinBox:focus::down-button",
     ]
     for snippet in expected:
         assert snippet in qss, f"stylesheet is missing: {snippet}"
+
+
+def test_spin_box_arrow_boxes_and_focus_border_rules():
+    """KI-28: square field right side, outer-corner-only rounded arrow boxes."""
+    qss = build_stylesheet()
+    spin_rule = qss.split("QSpinBox, QDoubleSpinBox {", 1)[1].split("}", 1)[0]
+    assert "max-height: 20px" in spin_rule
+    assert "padding: 5px 28px 5px 8px" in spin_rule
+    up_rule = qss.split("QSpinBox::up-button, QDoubleSpinBox::up-button {", 1)[1].split("}", 1)[0]
+    down_rule = qss.split("QSpinBox::down-button, QDoubleSpinBox::down-button {", 1)[1].split(
+        "}", 1
+    )[0]
+    assert "border-top-right-radius: 5px" in up_rule
+    assert "border-bottom-right-radius: 5px" not in up_rule
+    assert "margin: 1px 1px 0px 0px" in up_rule
+    assert "border-bottom-right-radius: 5px" in down_rule
+    assert "border-top-right-radius: 5px" not in down_rule
+    assert "margin: 0px 1px 1px 0px" in down_rule
+    focus_up = qss.split("QSpinBox:focus::up-button", 1)[1].split("}", 1)[0]
+    focus_down = qss.split("QSpinBox:focus::down-button", 1)[1].split("}", 1)[0]
+    assert "margin: 2px 2px 0px 0px" in focus_up and "border-top-right-radius: 4px" in focus_up
+    assert (
+        "margin: 0px 2px 2px 0px" in focus_down and "border-bottom-right-radius: 4px" in focus_down
+    )
+    # Spin boxes are styled separately from plain line edits / combos.
+    assert "QLineEdit, QComboBox, QPlainTextEdit {" in qss
+    assert "QLineEdit, QSpinBox" not in qss
 
 
 def test_group_box_titles_live_inside_the_box_header():

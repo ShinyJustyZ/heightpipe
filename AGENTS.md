@@ -34,10 +34,13 @@ plan with checkboxes.
 
 ## Hard invariants (do not break)
 
-1. **Output format:** Terrarium PNG is the default. QET1 is opt-in via settings
-   and is only offered when `zstandard` + `numpy` import successfully. Both
-   formats are first-class: preview, resume, validation and verification work
-   for both.
+1. **Output format:** Terrarium PNG is the default and is natively supported by
+   standard T+/TerraPlusMinus tools. QET1 is an advanced custom format hidden
+   by default behind the persisted `Settings.show_advanced_qet1` opt-in (and
+   only offered when `zstandard` + `numpy` import successfully); it needs a
+   custom loader bundled only in Shiny's custom T+- builds, not official T+-
+   builds. The CLI's explicit `--format qet1` stays available. Both formats
+   work in preview, resume, validation and verification.
 2. **Never read or write `heights.json` / `heights.json5`.** Users register
    datasets with their own method. Output is tiles + `bounds.txt` only.
 3. **Output layout** (identical to what `process_pterodactyl_qet1.py` expects

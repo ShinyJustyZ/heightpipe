@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from heightpipe.config.settings import Settings
+from heightpipe.config.settings import Settings, qet1_available
 from heightpipe.core.errors import CancelledError, HeightPipeError
 from heightpipe.core.events import CancelToken, ProgressCallback
 from heightpipe.pipeline.planning import build_tile_plan
@@ -79,7 +79,7 @@ def verify_inputs_from_state(state: Any) -> VerifyJob | None:
         fmt = (
             last_run.tiling.format_name
             if getattr(last_run, "tiling", None) is not None
-            else state.settings.output_format
+            else state.settings.effective_output_format(available=qet1_available())
         )
         source = prepared.dem_vrt if prepared is not None else None
         return VerifyJob(last_run.dataset_dir, last_run.plan, fmt, state.settings, source)
@@ -92,7 +92,7 @@ def verify_inputs_from_state(state: Any) -> VerifyJob | None:
     return VerifyJob(
         dataset_dir=state.dataset_dir(),
         plan=plan,
-        format_name=state.settings.output_format,
+        format_name=state.settings.effective_output_format(available=qet1_available()),
         settings=state.settings,
         source_path=prepared.dem_vrt,
     )

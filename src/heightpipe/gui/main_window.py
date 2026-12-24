@@ -68,12 +68,11 @@ class MainWindow(QMainWindow):
 
     def __init__(self, settings: Settings | None = None, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.setWindowTitle("HeightPipe — raw heights to Terrarium PNG / QET1 tiles + bounds.txt")
+        self.setWindowTitle("HeightPipe — raw heights to Terrarium PNG tiles + bounds.txt")
         self.resize(1000, 900)
         self.setMinimumSize(840, 620)
-        self.state = WizardState(
-            settings=settings if settings is not None else self._load_settings()
-        )
+        loaded = settings if settings is not None else self._load_settings()
+        self.state = WizardState(settings=self._normalize_gui_settings(loaded))
         self._basemap_store = BasemapTileStore(
             parent=self, url_template=self.state.settings.basemap_tile_url
         )
@@ -233,6 +232,11 @@ class MainWindow(QMainWindow):
             logger.warning("cannot load settings (%s); using defaults", exc)
             return Settings()
 
+    @staticmethod
+    def _normalize_gui_settings(settings: Settings) -> Settings:
+        fmt = settings.effective_output_format(available=settings_io.qet1_available())
+        return settings if fmt == settings.output_format else replace(settings, output_format=fmt)
+
     def _emit_log(self, line: str) -> None:
         self.log_line.emit(line)
 
@@ -244,8 +248,9 @@ class MainWindow(QMainWindow):
     def _settings_summary(self) -> str:
         settings = self.state.settings
         workers = settings.workers if settings.workers is not None else "auto"
+        fmt = settings.effective_output_format(available=settings_io.qet1_available())
         return (
-            f"Default format: {settings.output_format.upper()}  ·  Workers: {workers}  ·  "
+            f"Default format: {fmt.upper()}  ·  Workers: {workers}  ·  "
             f"Resampling: {settings.resampling}"
         )
 
@@ -403,7 +408,7 @@ class MainWindow(QMainWindow):
         dialog = SettingsDialog(self.state.settings, self)
         if dialog.exec() == QDialog.DialogCode.Accepted and dialog.result_settings is not None:
             old = self.state.settings
-            self.state.settings = dialog.result_settings
+            self.state.settings = self._normalize_gui_settings(dialog.result_settings)
             old_store = None
             if old.basemap_tile_url != self.state.settings.basemap_tile_url:
                 old_store = self._basemap_store
@@ -429,17 +434,24 @@ class MainWindow(QMainWindow):
             self._sync_map_pane(current)
 
     def _show_about(self) -> None:
-        QMessageBox.about(
-            self,
-            "About HeightPipe",
+        message = (
             "HeightPipe 0.1.0\n\n"
             "Turns height rasters (GeoTIFF/IMG) and classified LiDAR (LAS/LAZ) into "
             "web-mercator elevation tiles for Terra++ / TerraPlusMinus custom terrain "
             "datasets.\n\n"
-            "Default output: Terrarium PNG tiles (256×256). Opt-in: QET1 binary tiles.\n"
-            "Output layout: <out>/<dataset>/bounds.txt + <zoom>/<x>/<y>.png|.qet1\n\n"
-            "heights.json / heights.json5 are never read or written.",
+            "Default output: Terrarium PNG tiles (256×256) — natively supported by "
+            "TerraPlusMinus, TerraPlusPlus and other standard tools.\n"
         )
+        if self.state.settings.show_advanced_qet1:
+            message += (
+                "Advanced QET1: compact binary tiles that need a custom loader — use Shiny's "
+                "custom T+- builds; official T+- builds cannot read them.\n"
+                "Output layout: <out>/<dataset>/bounds.txt + <zoom>/<x>/<y>.png|.qet1\n\n"
+            )
+        else:
+            message += "Output layout: <out>/<dataset>/bounds.txt + <zoom>/<x>/<y>.png\n\n"
+        message += "heights.json / heights.json5 are never read or written."
+        QMessageBox.about(self, "About HeightPipe", message)
 
     def closeEvent(self, event: QCloseEvent) -> None:
         running = any(

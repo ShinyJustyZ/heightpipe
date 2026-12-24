@@ -214,9 +214,19 @@ class VerifyPage(WizardPage):
         browser_layout.addWidget(self.row_detail_label)
         layout.addWidget(browser_group)
         layout.addStretch(1)
+        self._sync_precision_column(None)
         self._sync_buttons(busy=False)
 
     # ------------------------------------------------------------------ state
+    def _sync_precision_column(self, report: VerifyReport | None) -> None:
+        """Show the QET1 precision column only for QET1 output (PNG mode has no relic)."""
+        fmt = report.format_name if report is not None else self.state.active_format()
+        show = fmt == "qet1"
+        self.table.setColumnHidden(3, not show)
+        header_item = self.table.horizontalHeaderItem(3)
+        if header_item is not None:
+            header_item.setText("QET1 grid error (m)" if show else "Tile format precision (m)")
+
     def _current_job(self):
         return verify_inputs_from_state(self.state)
 
@@ -225,6 +235,7 @@ class VerifyPage(WizardPage):
         report = self.state.verify_report
         if report is None and self.state.last_run is not None:
             report = getattr(self.state.last_run, "verify", None)
+        self._sync_precision_column(report)
         job = self._current_job()
         plan = job.plan if job is not None else None
         bounds_text = bounds_display_text(report, plan)
@@ -278,6 +289,7 @@ class VerifyPage(WizardPage):
 
     def _show_report(self, report: VerifyReport) -> None:
         self._report = report
+        self._sync_precision_column(report)
         self.report_stats.set_stats(report_stats(report))
         self.summary_label.setText(format_report_summary(report, None))
         self.copied_label.setVisible(False)

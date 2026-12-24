@@ -144,13 +144,13 @@ class PreviewPage(WizardPage):
             fmt = (
                 last.tiling.format_name
                 if getattr(last, "tiling", None) is not None
-                else self.state.settings.output_format
+                else self.state.active_format()
             )
         else:
             zoom = self.state.zoom if self.state.zoom is not None else prepared.zoom
             dataset_dir = self.state.dataset_dir()
             plan = build_tile_plan(prepared.bounds, int(zoom))
-            fmt = self.state.settings.output_format
+            fmt = self.state.active_format()
         return build_preview_model(dataset_dir, plan, fmt)
 
     def refresh(self) -> None:

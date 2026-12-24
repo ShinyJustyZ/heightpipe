@@ -229,12 +229,16 @@ def test_settings_dialog_roundtrip_verify_mode_basemap_and_lidar_config(
     lidar_config = {"engine": "laspy", "selection_text": "2", "scene": "SLOPE"}
     initial = Settings(
         output_format="qet1",
+        show_advanced_qet1=True,
         verify_mode="fast",
         basemap_enabled=False,
         lidar_config=lidar_config,
     )
     dialog = SettingsDialog(initial)
     try:
+        assert dialog.advanced_check.isChecked()
+        assert dialog.format_combo.currentData() == "qet1"
+        assert dialog.scale_spin.isVisible() or not dialog.isVisible()
         assert dialog.verify_combo.currentData() == "fast"
         assert not dialog.basemap_check.isChecked()
         assert "Tile precision is unchanged" in dialog.zstd_hint.text()
@@ -251,6 +255,7 @@ def test_settings_dialog_roundtrip_verify_mode_basemap_and_lidar_config(
         dialog._accept()  # noqa: SLF001
         result = dialog.result_settings
         assert result is not None
+        assert result.output_format == "qet1" and result.show_advanced_qet1 is True
         assert result.verify_mode == "skip" and result.basemap_enabled is True
         assert result.basemap_tile_url == "https://tiles.example.org/{z}/{x}/{y}.png"
         assert result.basemap_attribution == "© Example Maps"

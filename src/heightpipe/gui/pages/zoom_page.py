@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import replace
 from pathlib import Path
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtWidgets import (
     QButtonGroup,
     QFormLayout,
@@ -22,6 +22,12 @@ from PySide6.QtWidgets import (
 from heightpipe.config import defaults
 from heightpipe.config import settings as settings_io
 from heightpipe.core.errors import HeightPipeError
+from heightpipe.gui.format_choices import (
+    FORMAT_CHOICES,
+    QET1_INSTALL_HINT,
+    choice_for,
+    visible_format_choices,
+)
 from heightpipe.gui.formatting import format_pixel_resolution, plan_estimate_stats
 from heightpipe.gui.pages.base import WizardPage
 from heightpipe.gui.state import WizardState
@@ -34,7 +40,7 @@ from heightpipe.pipeline.source_footprint import SourceFootprint, compute_source
 
 
 class ZoomPage(WizardPage):
-    """Auto-suggested zoom with tile-count/size estimates and PNG/QET1 selection."""
+    """Auto-suggested zoom with tile-count/size estimates and extensible format cards."""
 
     def __init__(self, state: WizardState, parent: QWidget | None = None) -> None:
         super().__init__(state, parent)
@@ -43,6 +49,7 @@ class ZoomPage(WizardPage):
         self._updating = False
         self._qet1_available = settings_io.qet1_available()
         self._footprints: tuple[SourceFootprint, ...] = ()
+        self._visible_keys: set[str] = set()
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(24, 16, 24, 16)
@@ -89,9 +96,7 @@ class ZoomPage(WizardPage):
         self.resolution_label.setObjectName("detailLabel")
         self.resolution_label.setWordWrap(True)
         estimate_layout.addWidget(self.resolution_label)
-        self.size_hint = QLabel(
-            "Rough estimate before tiling: PNG ≈ 28 KB per tile, QET1 ≈ 9 KB per tile."
-        )
+        self.size_hint = QLabel("")
         self.size_hint.setObjectName("hintLabel")
         self.size_hint.setWordWrap(True)
         estimate_layout.addWidget(self.size_hint)
@@ -100,53 +105,47 @@ class ZoomPage(WizardPage):
         format_group = QGroupBox("Output format")
         format_layout = QVBoxLayout(format_group)
         format_layout.setSpacing(8)
-        self.png_radio = QRadioButton("Terrarium PNG")
-        self.qet1_radio = QRadioButton("QET1 Binary")
         self.format_group = QButtonGroup(self)
-        self.format_group.addButton(self.png_radio)
-        self.format_group.addButton(self.qet1_radio)
-        self.png_card = FormatCard(
-            self.png_radio,
-            "Default · Best compatibility",
-            "Standard image tiles. Works with all tools.",
-        )
-        self.qet1_card = FormatCard(
-            self.qet1_radio,
-            "Compact · ~3× smaller",
-            "Faster and lighter on disk for large regions.",
-        )
-        format_layout.addWidget(self.png_card)
-        format_layout.addWidget(self.qet1_card)
-        self.qet1_note = QLabel()
-        self.qet1_note.setObjectName("hintLabel")
-        self.qet1_note.setWordWrap(True)
-        format_layout.addWidget(self.qet1_note)
+        self._format_radios: dict[str, QRadioButton] = {}
+        self._format_cards: dict[str, FormatCard] = {}
+        for choice in FORMAT_CHOICES:
+            radio = QRadioButton(choice.title)
+            card = FormatCard(radio, choice.tag, choice.description)
+            radio.toggled.connect(self._on_format_changed)
+            self.format_group.addButton(radio)
+            self._format_radios[choice.key] = radio
+            self._format_cards[choice.key] = card
+            format_layout.addWidget(card)
+        self.png_radio = self._format_radios["png"]
+        self.png_card = self._format_cards["png"]
+        self.qet1_radio = self._format_radios.get("qet1")
+        self.qet1_card = self._format_cards.get("qet1")
 
-        qet1_row = QHBoxLayout()
+        self.qet1_controls = QWidget()
+        qet1_row = QHBoxLayout(self.qet1_controls)
+        qet1_row.setContentsMargins(0, 0, 0, 0)
         qet1_row.addWidget(QLabel("QET1 scale:"))
         self.scale_spin = QSpinBox()
         self.scale_spin.setRange(1, 1000)
-        self.scale_spin.valueChanged.connect(self._on_qet1_changed)
+        self.scale_spin.valueChanged.connect(self._on_format_parameter_changed)
         qet1_row.addWidget(self.scale_spin)
         qet1_row.addSpacing(16)
         qet1_row.addWidget(QLabel("zstd level:"))
         self.zstd_spin = QSpinBox()
         self.zstd_spin.setRange(defaults.ZSTD_LEVEL_MIN, defaults.ZSTD_LEVEL_MAX)
-        self.zstd_spin.valueChanged.connect(self._on_qet1_changed)
+        self.zstd_spin.valueChanged.connect(self._on_format_parameter_changed)
         qet1_row.addWidget(self.zstd_spin)
         qet1_row.addStretch(1)
-        format_layout.addLayout(qet1_row)
-        self.precision_label = QLabel()
+        format_layout.addWidget(self.qet1_controls)
+        self.precision_label = QLabel("")
         self.precision_label.setObjectName("hintLabel")
         self.precision_label.setWordWrap(True)
         format_layout.addWidget(self.precision_label)
-        if not self._qet1_available:
-            self.qet1_radio.setEnabled(False)
-            self.qet1_radio.setToolTip(
-                "QET1 needs the optional 'zstandard' package — install with "
-                '`uv pip install -e ".[qet1]"`'
-            )
-        self.png_radio.toggled.connect(self._on_format_changed)
+        self.format_note = QLabel("")
+        self.format_note.setObjectName("hintLabel")
+        self.format_note.setWordWrap(True)
+        format_layout.addWidget(self.format_note)
+        self.qet1_note = self.format_note
         layout.addWidget(format_group)
         self.map_view = MapView()
 
@@ -164,34 +163,54 @@ class ZoomPage(WizardPage):
         layout.addWidget(self.error_label)
         layout.addStretch(1)
 
+    # ------------------------------------------------------------------ format visibility
+    def _visible_choices(self):
+        return visible_format_choices(
+            show_advanced=bool(self.state.settings.show_advanced_qet1),
+            qet1_available=self._qet1_available,
+        )
+
+    def _sync_format_visibility(self):
+        choices = self._visible_choices()
+        self._visible_keys = {choice.key for choice in choices}
+        for key, card in self._format_cards.items():
+            card.setVisible(key in self._visible_keys)
+        for key, radio in self._format_radios.items():
+            radio.setEnabled(key in self._visible_keys)
+            self._format_cards[key].sync_state()
+        hints = ", ".join(choice.size_hint for choice in choices)
+        self.size_hint.setText(f"Rough estimate before tiling: {hints}.")
+        return choices
+
     # ------------------------------------------------------------------ state
     def refresh(self) -> None:
         prepared = self.state.prepared
         self._updating = True
+        self._sync_format_visibility()
         if prepared is None:
             self.prepared_label.setText("No DEM prepared yet — go back to step 2 and prepare one.")
             self.zoom_spin.setEnabled(False)
             self.suggested_button.setEnabled(False)
-            self.png_radio.setEnabled(False)
-            self.qet1_radio.setEnabled(False)
-            self.png_card.sync_state()
-            self.qet1_card.sync_state()
+            for radio, card in zip(
+                self._format_radios.values(), self._format_cards.values(), strict=True
+            ):
+                radio.setEnabled(False)
+                card.sync_state()
+            self.png_radio.setChecked(True)
             self._estimate = None
             self._error = "Prepare the DEM on the previous page first."
             self._show_estimate_error()
             self.map_view.set_model(None)
             self._set_map_caption("")
             self._updating = False
+            self._sync_format_controls("png")
+            self._refresh_layout()
             return
         self._footprints = compute_source_footprints(
             self.state.inspection, fallback=prepared.bounds
         )
         self.zoom_spin.setEnabled(True)
         self.suggested_button.setEnabled(True)
-        self.png_radio.setEnabled(True)
-        self.qet1_radio.setEnabled(self._qet1_available)
-        self.png_card.sync_state()
-        self.qet1_card.sync_state()
         self.prepared_label.setText(
             f"Bounds: {prepared.bounds.format_bounds_txt()}\n"
             f"DEM resolution: {prepared.resolution_m:.2f} m/px  ·  "
@@ -202,47 +221,78 @@ class ZoomPage(WizardPage):
         )
         zoom = self.state.zoom if self.state.zoom is not None else prepared.suggested_zoom
         self.zoom_spin.setValue(max(0, min(22, int(zoom))))
-        fmt = self.state.settings.output_format
-        if fmt == "qet1" and not self._qet1_available:
+        fmt = self.state.settings.effective_output_format(available=self._qet1_available)
+        if fmt not in self._visible_keys:
             fmt = "png"
         self.png_radio.setChecked(fmt == "png")
-        self.qet1_radio.setChecked(fmt == "qet1")
+        for key in self._visible_keys:
+            if key != "png":
+                self._format_radios[key].setChecked(fmt == key)
         self.scale_spin.setValue(int(self.state.settings.qet1_scale))
         self.zstd_spin.setValue(int(self.state.settings.zstd_level))
         self._updating = False
-        self._sync_qet1_controls()
+        self._sync_format_controls(fmt)
         self._recompute()
+        self._refresh_layout()
 
     def _current_format(self) -> str:
-        if self.qet1_radio.isChecked() and self._qet1_available:
-            return "qet1"
+        for choice in self._visible_choices():
+            if self._format_radios[choice.key].isChecked():
+                return choice.key
         return "png"
 
-    def _sync_qet1_controls(self) -> None:
-        qet1 = self._current_format() == "qet1"
-        self.scale_spin.setEnabled(qet1)
-        self.zstd_spin.setEnabled(qet1)
-        scale = int(self.scale_spin.value())
-        precision = 1.0 / scale
-        limit = defaults.QET1_MAX_ABS / scale
-        step = f"{precision:.4g}"
-        self.precision_label.setText(
-            f"Elevation step: {step} m · Max height range: ±{int(limit):,} m "
-            "(int16 quantization; tiles outside the range are rejected and reported)."
-        )
-        if not self._qet1_available:
-            self.qet1_note.setText(
-                "QET1 needs the optional 'zstandard' package — PNG output is unaffected."
-            )
-        elif qet1:
-            self.qet1_note.setText(
-                "QET1 writes <zoom>/<x>/<y>.qet1. One format per output folder — QET1 and "
-                "PNG tiles are never mixed."
+    def _sync_format_controls(self, fmt: str | None = None) -> None:
+        fmt = fmt or self._current_format()
+        qet1_selected = fmt == "qet1"
+        self.qet1_controls.setVisible(qet1_selected)
+        self.scale_spin.setEnabled(qet1_selected)
+        self.zstd_spin.setEnabled(qet1_selected)
+        self.precision_label.setVisible(qet1_selected)
+        if qet1_selected:
+            scale = int(self.scale_spin.value())
+            precision = 1.0 / scale
+            limit = defaults.QET1_MAX_ABS / scale
+            self.precision_label.setText(
+                f"Elevation step: {precision:.4g} m · Max height range: ±{int(limit):,} m "
+                "(int16 quantization; tiles outside the range are rejected and reported)."
             )
         else:
-            self.qet1_note.setText(
-                "Default Terrarium format: <zoom>/<x>/<y>.png (alpha 0 = NoData)."
-            )
+            self.precision_label.setText("")
+        choice = choice_for(fmt)
+        note = choice.selected_note
+        if (
+            not qet1_selected
+            and self.state.settings.show_advanced_qet1
+            and not self._qet1_available
+        ):
+            note = f"{note} {QET1_INSTALL_HINT}"
+        self.format_note.setText(note)
+        self.format_note.setVisible(bool(note))
+
+    def _refresh_layout(self) -> None:
+        """Let the surrounding scroll area pick up changed card/control heights."""
+        layout = self.layout()
+        if layout is not None:
+            layout.invalidate()
+        self.updateGeometry()
+        QTimer.singleShot(0, self._apply_layout_update)
+
+    def _apply_layout_update(self) -> None:
+        self.updateGeometry()
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802 - Qt override
+        """Height-for-width aware minimum so wrapped format cards scroll instead of clipping."""
+        base = super().minimumSizeHint()
+        layout = self.layout()
+        if layout is not None and layout.hasHeightForWidth():
+            width = max(self.width(), base.width())
+            needed = int(layout.totalHeightForWidth(width))
+            return QSize(base.width(), max(base.height(), needed))
+        return base
+
+    def resizeEvent(self, event) -> None:  # noqa: N802 - Qt override
+        super().resizeEvent(event)
+        QTimer.singleShot(0, self._apply_layout_update)
 
     def _recompute(self) -> None:
         prepared = self.state.prepared
@@ -266,7 +316,7 @@ class ZoomPage(WizardPage):
             estimate.ground_resolution_m, getattr(prepared, "resolution_m", None)
         )
         self.resolution_label.setText(f"{resolution}  ·  tile span {estimate.tile_span_m:.1f} m")
-        ext = "qet1" if fmt == "qet1" else "png"
+        ext = choice_for(fmt).extension
         name = self.state.name or "<dataset>"
         dataset = Path(self.state.output_root) / name
         self.output_label.setText(
@@ -330,14 +380,16 @@ class ZoomPage(WizardPage):
     def _on_format_changed(self, *_args: object) -> None:
         if self._updating:
             return
-        self._sync_qet1_controls()
+        self._sync_format_controls()
         self._recompute()
+        self._refresh_layout()
 
-    def _on_qet1_changed(self, *_args: object) -> None:
+    def _on_format_parameter_changed(self, *_args: object) -> None:
         if self._updating:
             return
-        self._sync_qet1_controls()
+        self._sync_format_controls()
         self._recompute()
+        self._refresh_layout()
 
     # ------------------------------------------------------------------ wizard hooks
     def validate(self) -> str | None:

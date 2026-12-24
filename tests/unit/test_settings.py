@@ -10,6 +10,7 @@ from heightpipe.core.errors import ConfigError
 def test_settings_defaults_match_plan():
     s = Settings()
     assert s.output_format == "png"
+    assert s.show_advanced_qet1 is False
     assert s.qet1_scale == 4
     assert s.zstd_level == 3
     assert s.resampling == "near"
@@ -55,6 +56,7 @@ def test_settings_roundtrip_in_temp_dir(tmp_path):
     path = tmp_path / "settings.json"
     original = Settings(
         output_format="qet1",
+        show_advanced_qet1=True,
         qet1_scale=10,
         zstd_level=9,
         resampling="bilinear",
@@ -64,6 +66,29 @@ def test_settings_roundtrip_in_temp_dir(tmp_path):
     returned = save(path, original)
     assert returned == path
     assert load(path) == original
+
+
+def test_effective_output_format_hides_qet1_until_opted_in():
+    assert Settings(output_format="qet1").effective_output_format() == "png"
+    assert (
+        Settings(output_format="qet1", show_advanced_qet1=False).effective_output_format(
+            available=True
+        )
+        == "png"
+    )
+    assert (
+        Settings(output_format="qet1", show_advanced_qet1=True).effective_output_format(
+            available=True
+        )
+        == "qet1"
+    )
+    assert (
+        Settings(output_format="qet1", show_advanced_qet1=True).effective_output_format(
+            available=False
+        )
+        == "png"
+    )
+    assert Settings(output_format="png", show_advanced_qet1=True).effective_output_format() == "png"
 
 
 def test_load_missing_file_returns_defaults(tmp_path):
@@ -95,6 +120,8 @@ def test_load_unknown_keys_ignored_and_missing_keys_defaulted(tmp_path, caplog):
     path.write_text('{"output_format": "qet1", "future_option": 1}', encoding="utf-8")
     loaded = load(path)
     assert loaded.output_format == "qet1"
+    assert loaded.show_advanced_qet1 is False
+    assert loaded.effective_output_format() == "png"
     assert loaded.qet1_scale == 4
     assert "future_option" in caplog.text
 
@@ -130,6 +157,8 @@ def test_load_invalid_value_raises_config_error(tmp_path):
     ("kwargs", "fragment"),
     [
         (dict(output_format="jpg"), "output_format"),
+        (dict(show_advanced_qet1="yes"), "show_advanced_qet1"),
+        (dict(show_advanced_qet1=None), "show_advanced_qet1"),
         (dict(qet1_scale=0), "qet1_scale"),
         (dict(qet1_scale=True), "qet1_scale"),
         (dict(zstd_level=0), "zstd_level"),

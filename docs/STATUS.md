@@ -14,8 +14,36 @@
   notes and real-data PNG + QET1 QA / resume-after-kill are **user-verified**
   on screen in Windows light and dark mode ("everything looks right to my
   eyes"). All KI-1…KI-26 boxes are verified/closed (old entries compacted in
-  `docs/KNOWN-ISSUES.md`); open follow-ups are KI-27…KI-29. The user accepted
-  the app without walking `docs/gui-smoke.md` item by item.
+  `docs/KNOWN-ISSUES.md`); open follow-ups are KI-27…KI-29 (implemented,
+  awaiting user on-screen verification in Windows light and dark mode). The
+  user accepted the app without walking `docs/gui-smoke.md` item by item.
+  **KI-27 … KI-29 implementation (this session, unticked pending verification):**
+  - **KI-27 (combo popup phantom row/margin):** `gui/theme.py` `build_style()`
+    wraps Fusion in a `QProxyStyle` overriding `SH_ComboBox_Popup → 0`, so
+    QComboBox popups are plain list popups sized from real rows; Fusion/QSS
+    can no longer leave phantom scroller widgets that clipped rows/added an
+    empty bottom entry. Works for popups in plain dialogs and scroll areas;
+    long lists (>10) still scroll. Tests in `test_gui_theme_widgets.py`.
+  - **KI-28 (spin-box arrow boxes vs blue focus border):** spin boxes split
+    from line edits/combos in QSS; 34 px height in normal/focus/disabled,
+    arrow buttons inset 1 px (2 px focus) with only up top-right/down
+    bottom-right rounded; blue focus border wraps the whole field. QSS checks
+    in `test_gui_theme.py`, height tests in `test_gui_theme_widgets.py`.
+  - **KI-29 (QET1 advanced/hidden by default):** new persisted
+    `Settings.show_advanced_qet1=False` + `effective_output_format()` fallback;
+    `gui/format_choices.py` data-driven format catalog; Settings opt-in with
+    Shiny/custom-loader explanation hides QET1 combo item, scale/zstd rows and
+    notes when off; Step 3 shows only Terrarium PNG ("Works with standard
+    T+-") unless opted in, then shows QET1 badged "Advanced · Custom loader
+    required" + controls only when selected; no QET1 relics in wizard
+    title/status/About/Run fast hint/Verify precision column/output paths;
+    old qet1 settings fall back to PNG; CLI `--format qet1` unchanged;
+    README/REFERENCE/AGENTS updated; tests in `test_gui_advanced_qet1.py` +
+    updated settings/theme/dialog tests. Format cards keep full height inside
+    the scroll area (`_refresh_layout` + deferred update on resize).
+  - **Tests:** 422 passed, 1 skipped; `ruff check` + `ruff format --check`
+    clean. Real-data core pipeline was not changed; GUI QA was offscreen /
+    geometry-based (awaiting the user's on-screen light + dark check).
 - **Follow-up feedback (KI-19 … KI-23) — verified by the user on screen and
   ticked:** the two-pane map-on-the-side layout (KI-23, covering KI-19),
   Verify-report tile map with row↔tile selection (KI-22), stronger tile-grid
@@ -164,23 +192,27 @@
 
 ## Next task (start here)
 
-**GUI polish batch and all KI-1 … KI-26 are verified and closed.** The user
-then supplied three new follow-ups, saved in `docs/KNOWN-ISSUES.md` and
-**intentionally not started this session** — a fresh session should pick them
-up from there:
-- **KI-27:** Settings output-format combo / menu popups show a strange empty
-  entry / large bottom margin (most popups; minimal on header menu entries).
-- **KI-28:** integer spin-box arrow boxes collide with the blue focus border;
-  wanted: square right side of the field, arrow boxes flush right with only
-  their outer corner rounded (up = top-right, down = bottom-right).
-- **KI-29:** clarify PNG vs QET1, make QET1 an advanced option hidden by
-  default behind a Settings opt-in, remove all QET1 relics in PNG-only mode;
-  PNG = natively supported by T+-/standard tools, QET1 = custom loader bundled
-  in Shiny's custom T+- builds (not on official T+- builds); future formats
-  expected beyond QET1/PNG.
+**KI-27, KI-28 and KI-29 are implemented and tested, waiting for the user's
+on-screen verification in Windows light + dark mode** (boxes intentionally
+stay `[ ]` until confirmed; tick them and record the result in this file after
+the user confirms). Verification checklist for the user:
+- **KI-27:** open Settings → Output format, Post-run verification, Tile
+  resampling and Step 4/Verify filter combos: popup lists size snugly to their
+  real entries (no cut-off rows, empty bottom entry, or scroll arrows for short
+  lists). File/Tools/Help menus stay normal.
+- **KI-28:** check every integer field (zoom, QET1 scale, zstd, workers,
+  Settings, Step 3): 34 px tall; arrow boxes sit cleanly inside the blue focus
+  border with only their outer right corners rounded (up = top-right, down =
+  bottom-right); hover/disabled look clean.
+- **KI-29:** default Settings shows only Terrarium PNG in Output format and
+  QET1 scale/zstd rows are absent; Step 3 shows only the PNG card ("Works with
+  standard T+-") with no QET1 hints/paths; enable "Show advanced QET1 format"
+  in Settings → QET1 card appears badged advanced/custom loader (Shiny custom
+  T+- builds, not official) with controls only when QET1 is selected; an old
+  settings file with QET1 but opt-in off falls back to PNG safely.
 
-`docs/KNOWN-ISSUES.md` was trimmed: KI-1 … KI-26 are kept only as a compact
-archive list above the open items.
+`docs/KNOWN-ISSUES.md` keeps KI-1 … KI-26 in a compact archive list above the
+open items; KI-27 … KI-29 include implementation notes pending verification.
 
 Optional / out-of-scope items that remain open:
 - No real `.las`/`.laz` dataset exists on this machine: ask the user for one

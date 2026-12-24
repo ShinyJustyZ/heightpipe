@@ -38,29 +38,45 @@ QGroupBox::title { subcontrol-origin: border; subcontrol-position: top left; lef
 QGroupBox#boundsCard { background-color: #f8fbff; border: 1px solid #93c5fd; }
 QGroupBox#boundsCard::title { color: #1d63b8; }
 
-/* inputs, spin boxes and dropdowns: 34px tall, rounded, blue focus border */
-QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox, QPlainTextEdit {
+/* inputs and dropdowns: 34px tall, rounded, blue focus border */
+QLineEdit, QComboBox, QPlainTextEdit {
     background-color: #ffffff; border: 1px solid #cbd5e1; border-radius: 6px;
     padding: 5px 8px; min-height: 22px;
     selection-background-color: #dbeafe; selection-color: #16324f; }
-QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus, QComboBox:focus,
-QPlainTextEdit:focus {
+QLineEdit:focus, QComboBox:focus, QPlainTextEdit:focus {
     border: 2px solid #2563eb; padding: 4px 7px; }
-QLineEdit:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled, QComboBox:disabled {
+QLineEdit:disabled, QComboBox:disabled {
     background-color: #f1f5f9; color: #64748b; border-color: #e2e8f0; }
 QPlainTextEdit:disabled { background-color: #f1f5f9; color: #64748b; }
+
+/* spin boxes: 34px tall; arrow boxes own the rounded outer right corners */
+QSpinBox, QDoubleSpinBox {
+    background-color: #ffffff; border: 1px solid #cbd5e1; border-radius: 6px;
+    padding: 5px 28px 5px 8px; min-height: 20px; max-height: 20px;
+    selection-background-color: #dbeafe; selection-color: #16324f; }
+QSpinBox:focus, QDoubleSpinBox:focus {
+    border: 2px solid #2563eb; padding: 4px 27px 4px 7px;
+    min-height: 20px; max-height: 20px; }
+QSpinBox:disabled, QDoubleSpinBox:disabled {
+    background-color: #f1f5f9; color: #64748b; border-color: #e2e8f0; }
 QSpinBox::up-button, QDoubleSpinBox::up-button {
     subcontrol-origin: border; subcontrol-position: top right; width: 20px;
-    border-left: 1px solid #e2e8f0; border-top-right-radius: 6px; background-color: #f8fafc; }
+    border: none; border-left: 1px solid #e2e8f0; border-bottom: 1px solid #e2e8f0;
+    border-top-right-radius: 5px; background-color: #f8fafc; margin: 1px 1px 0px 0px; }
 QSpinBox::down-button, QDoubleSpinBox::down-button {
     subcontrol-origin: border; subcontrol-position: bottom right; width: 20px;
-    border-left: 1px solid #e2e8f0; border-bottom-right-radius: 6px; background-color: #f8fafc; }
+    border: none; border-left: 1px solid #e2e8f0;
+    border-bottom-right-radius: 5px; background-color: #f8fafc; margin: 0px 1px 1px 0px; }
 QSpinBox::up-button:hover, QDoubleSpinBox::up-button:hover,
 QSpinBox::down-button:hover, QDoubleSpinBox::down-button:hover {
     background-color: #e8f0fb; }
 QSpinBox::up-button:disabled, QSpinBox::down-button:disabled,
 QDoubleSpinBox::up-button:disabled, QDoubleSpinBox::down-button:disabled {
     background-color: #f1f5f9; }
+QSpinBox:focus::up-button, QDoubleSpinBox:focus::up-button {
+    margin: 2px 2px 0px 0px; border-top-right-radius: 4px; }
+QSpinBox:focus::down-button, QDoubleSpinBox:focus::down-button {
+    margin: 0px 2px 2px 0px; border-bottom-right-radius: 4px; }
 QSpinBox::up-arrow, QDoubleSpinBox::up-arrow {
     image: url("@ASSETS@/up_arrow.svg"); width: 10px; height: 10px; }
 QSpinBox::down-arrow, QDoubleSpinBox::down-arrow {
@@ -269,14 +285,39 @@ def build_palette() -> Any:
     return palette
 
 
+def build_style() -> Any:
+    """Return Fusion with the combo-menu popup mode disabled (KI-27 list sizing fix)."""
+    from PySide6.QtWidgets import QProxyStyle, QStyle, QStyleFactory
+
+    class HeightPipeStyle(QProxyStyle):
+        """Never let Fusion treat combo popups as menus with phantom scroll rows."""
+
+        def __init__(self) -> None:
+            super().__init__(QStyleFactory.create("Fusion"))
+
+        def styleHint(self, hint, option=None, widget=None, returnData=None):  # noqa: N802
+            if hint == QStyle.StyleHint.SH_ComboBox_Popup:
+                return 0
+            return super().styleHint(hint, option, widget, returnData)
+
+    return HeightPipeStyle()
+
+
 def apply_theme(app: Any) -> None:
     """Force Fusion + light palette + stylesheet so light and dark OS modes look the same."""
     from PySide6.QtGui import QFont
 
-    app.setStyle("Fusion")
+    app.setStyle(build_style())
     app.setPalette(build_palette())
     app.setFont(QFont("Segoe UI", 10))
     app.setStyleSheet(STYLESHEET)
 
 
-__all__ = ["ASSET_DIR", "STYLESHEET", "apply_theme", "build_palette", "build_stylesheet"]
+__all__ = [
+    "ASSET_DIR",
+    "STYLESHEET",
+    "apply_theme",
+    "build_palette",
+    "build_style",
+    "build_stylesheet",
+]

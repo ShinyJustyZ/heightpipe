@@ -3,7 +3,15 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QEvent, Qt
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QRadioButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QRadioButton,
+    QSizePolicy,
+    QVBoxLayout,
+    QWidget,
+)
 
 
 class FormatCard(QFrame):
@@ -18,6 +26,7 @@ class FormatCard(QFrame):
     ) -> None:
         super().__init__(parent)
         self.setObjectName("formatCard")
+        self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.radio = radio
         self.radio.setObjectName("formatRadio")
@@ -45,6 +54,15 @@ class FormatCard(QFrame):
         self.radio.toggled.connect(self.sync_state)
         self.radio.installEventFilter(self)
         self.sync_state()
+
+    def resizeEvent(self, event) -> None:  # noqa: N802 - Qt override
+        """Keep wrapped descriptions at their real height so parent layouts never clip them."""
+        super().resizeEvent(event)
+        layout = self.layout()
+        if layout is not None and layout.hasHeightForWidth():
+            needed = max(1, int(layout.totalHeightForWidth(max(self.width(), 1))))
+            if self.minimumHeight() != needed:
+                self.setMinimumHeight(needed)
 
     def sync_state(self, *_args: object) -> None:
         self._apply_property("selected", "true" if self.radio.isChecked() else "false")

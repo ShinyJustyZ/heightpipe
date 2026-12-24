@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from heightpipe.config import defaults
-from heightpipe.config.settings import Settings
+from heightpipe.config.settings import Settings, qet1_available
 from heightpipe.core.paths import dataset_dir, validate_dataset_name
 from heightpipe.gui.workers import PrepareRequest, RunRequest
 from heightpipe.lidar.classification import parse_class_selection
@@ -51,6 +51,17 @@ class WizardState:
     def has_lidar(self) -> bool:
         """True when the inspected source contains LAS/LAZ files."""
         return self.inspection is not None and self.inspection.lidar is not None
+
+    def active_format(self) -> str:
+        """Output format the GUI should use; hidden/unavailable QET1 falls back to PNG."""
+        return self.settings.effective_output_format(available=qet1_available())
+
+    def effective_settings(self) -> Settings:
+        """Settings with a safe effective output format for GUI runs."""
+        fmt = self.active_format()
+        if fmt == self.settings.output_format:
+            return self.settings
+        return replace(self.settings, output_format=fmt)
 
     def lidar_options(self) -> LidarOptions | None:
         """Build LidarOptions from the inspect-page fields (None for raster-only input)."""
@@ -137,7 +148,7 @@ class WizardState:
             out_root=self.output_root,
             work_dir=None,
             name=self.name,
-            settings=self.settings,
+            settings=self.effective_settings(),
             epsg=self.epsg,
             nodata_value=self.nodata_value,
             feet_to_metres=self.feet_to_metres,
