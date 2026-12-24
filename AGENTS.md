@@ -12,14 +12,16 @@ plan with checkboxes.
   web-mercator elevation tiles (Terrarium PNG by default, QET1 opt-in) plus a
   `bounds.txt` file for Terra++ / TerraPlusMinus custom terrain datasets.
 - **Current state:** **Stages 0–8 are complete.** Headless core/CLI and GUI
-  (through Stage 7) are signed off; **all known issues KI-1 … KI-26** in
+  (through Stage 7) are signed off; **all known issues KI-1 … KI-29** in
   `docs/KNOWN-ISSUES.md` are implemented and **user-verified** on screen in
   Windows light + dark mode (all boxes ticked), including the Stage 8 polish
-  batches, the map-beside-controls layout (KI-19 … KI-23) and the follow-ups
+  batches, the map-beside-controls layout (KI-19 … KI-23), the follow-ups
   KI-24 … KI-26 (tile opacity slider, Run-step tile map, Verify "Open output
-  folder" button), together with README/docs, packaging notes, robustness,
-  performance pass and real-data PNG + QET1 QA. The user accepted the app
-  without walking `docs/gui-smoke.md` item by item.
+  folder" button) and KI-27 … KI-29 (combo popup sizing, spin-box arrow/focus
+  design, advanced hidden-by-default QET1 with PNG fallback and no PNG-only
+  relics), together with README/docs, packaging notes, robustness, performance
+  pass and real-data PNG + QET1 QA. The user accepted the app without walking
+  `docs/gui-smoke.md` item by item.
 - **Next task:** none — no open KI; wait for new user feedback. Optional /
   out-of-scope items that remain: LiDAR on a real `.las`/`.laz` dataset (none
   on this machine yet), real runs of optional CloudCompare/PDAL engines, the

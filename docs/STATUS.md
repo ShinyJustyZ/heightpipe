@@ -13,11 +13,10 @@
   verification modes) plus README/docs, robustness, performance pass, packaging
   notes and real-data PNG + QET1 QA / resume-after-kill are **user-verified**
   on screen in Windows light and dark mode ("everything looks right to my
-  eyes"). All KI-1…KI-26 boxes are verified/closed (old entries compacted in
-  `docs/KNOWN-ISSUES.md`); open follow-ups are KI-27…KI-29 (implemented,
-  awaiting user on-screen verification in Windows light and dark mode). The
-  user accepted the app without walking `docs/gui-smoke.md` item by item.
-  **KI-27 … KI-29 implementation (this session, unticked pending verification):**
+  eyes"). All KI-1…KI-29 boxes are verified/closed (closed entries compacted in
+  `docs/KNOWN-ISSUES.md`; no open KIs remain). The user accepted the app
+  without walking `docs/gui-smoke.md` item by item.
+  **KI-27 … KI-29 implementation (user-verified on screen and closed):**
   - **KI-27 (combo popup phantom row/margin):** `gui/theme.py` `build_style()`
     wraps Fusion in a `QProxyStyle` overriding `SH_ComboBox_Popup → 0`, so
     QComboBox popups are plain list popups sized from real rows; Fusion/QSS
@@ -42,8 +41,9 @@
     updated settings/theme/dialog tests. Format cards keep full height inside
     the scroll area (`_refresh_layout` + deferred update on resize).
   - **Tests:** 422 passed, 1 skipped; `ruff check` + `ruff format --check`
-    clean. Real-data core pipeline was not changed; GUI QA was offscreen /
-    geometry-based (awaiting the user's on-screen light + dark check).
+    clean. Real-data core pipeline was not changed. **User verification:**
+    "Seems good. Tick the KI as closed" — KI-27 … KI-29 ticked in
+    `docs/KNOWN-ISSUES.md` and compacted into the closed archive.
 - **Follow-up feedback (KI-19 … KI-23) — verified by the user on screen and
   ticked:** the two-pane map-on-the-side layout (KI-23, covering KI-19),
   Verify-report tile map with row↔tile selection (KI-22), stronger tile-grid
@@ -69,17 +69,19 @@
   chart, Settings short hints, and the Verify map caption skipped-empty double
   count fixed (1594 → 797). Offscreen screenshots reviewed at 1000×900 and
   860×700 on the real `out/SampleProvider` output; user verified the rest on
-  screen and supplied three follow-ups (saved as **KI-27 … KI-29**; now
-  implemented in `7667640`, awaiting user on-screen verification in light and
-  dark mode). Still optional/unverified: LiDAR on a real `.las`/`.laz`
+  screen and supplied three follow-ups (saved as **KI-27 … KI-29**; implemented
+  in `7667640`, then user-verified on screen and closed). Still
+  optional/unverified: LiDAR on a real `.las`/`.laz`
   dataset (none on this machine), real runs of the optional CloudCompare/PDAL
   engines, XYZ/ASC/TIN inputs (future scope).
 - **Last commit:** `KI-27..KI-29: popup sizing, spin boxes, advanced QET1
-  opt-in` (code + tests + docs). Previous commits: `docs: close GUI polish
-  batch, add KI-27..KI-29, trim known issues`, `GUI polish: tinted cards,
-  stepper, stat chips, format cards, pills`, `KI-24..KI-26: tile opacity, run
-  map, open output folder` and `GUI: basemap cache revalidation, clickable
-  attribution, provider settings`.
+  opt-in` (code + tests + docs), followed by `docs: record KI-27..KI-29
+  implementation pending verification` and the closing docs commit for the
+  user verification ("Seems good. Tick the KI as closed"). Earlier commits:
+  `docs: close GUI polish batch, add KI-27..KI-29, trim known issues`,
+  `GUI polish: tinted cards, stepper, stat chips, format cards, pills`,
+  `KI-24..KI-26: tile opacity, run map, open output folder` and `GUI: basemap
+  cache revalidation, clickable attribution, provider settings`.
 - **Code state:** Stage 0 core/config/util + Stage 1 `geo/` + Stage 2
   `formats/` + `tiling/` + Stage 3 `pipeline/` + Stage 4 `lidar/` + Stage 5
   GUI foundation + Stage 6 preview (`preview/colormap.py`, `hillshade.py`,
@@ -193,27 +195,12 @@
 
 ## Next task (start here)
 
-**KI-27, KI-28 and KI-29 are implemented and tested, waiting for the user's
-on-screen verification in Windows light + dark mode** (boxes intentionally
-stay `[ ]` until confirmed; tick them and record the result in this file after
-the user confirms). Verification checklist for the user:
-- **KI-27:** open Settings → Output format, Post-run verification, Tile
-  resampling and Step 4/Verify filter combos: popup lists size snugly to their
-  real entries (no cut-off rows, empty bottom entry, or scroll arrows for short
-  lists). File/Tools/Help menus stay normal.
-- **KI-28:** check every integer field (zoom, QET1 scale, zstd, workers,
-  Settings, Step 3): 34 px tall; arrow boxes sit cleanly inside the blue focus
-  border with only their outer right corners rounded (up = top-right, down =
-  bottom-right); hover/disabled look clean.
-- **KI-29:** default Settings shows only Terrarium PNG in Output format and
-  QET1 scale/zstd rows are absent; Step 3 shows only the PNG card ("Works with
-  standard T+-") with no QET1 hints/paths; enable "Show advanced QET1 format"
-  in Settings → QET1 card appears badged advanced/custom loader (Shiny custom
-  T+- builds, not official) with controls only when QET1 is selected; an old
-  settings file with QET1 but opt-in off falls back to PNG safely.
-
-`docs/KNOWN-ISSUES.md` keeps KI-1 … KI-26 in a compact archive list above the
-open items; KI-27 … KI-29 include implementation notes pending verification.
+**No open known issues — KI-1 … KI-29 are all verified and closed.** KI-27,
+KI-28 and KI-29 were implemented in `7667640`, checked by the user on screen
+in Windows light + dark mode, and closed ("Seems good. Tick the KI as
+closed"); see `docs/KNOWN-ISSUES.md` compact archive and the implementation
+log above. Next session: wait for new user feedback; automated state is
+**422 passed, 1 skipped**, `ruff check` + `ruff format --check` clean.
 
 Optional / out-of-scope items that remain open:
 - No real `.las`/`.laz` dataset exists on this machine: ask the user for one

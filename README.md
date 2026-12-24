@@ -161,9 +161,11 @@ LAS/LAZ LiDAR; XYZ/ASC/TIN remain future work). Stage 8 polish — batch 1
 pan/zoom map, profile hover readout, sortable OK tiles, re-verify freeze fix,
 zstd hints, verification modes, group-box titles) — is user-verified in light
 and dark mode; follow-up feedback KI-19 … KI-23 (map-beside-controls layout,
-verify tile map, zoom performance) and KI-24 … KI-26 (tile opacity slider,
-Run-step tile map, Verify "Open output folder" button) is also user-verified
-on screen — all items (KI-1 … KI-26) in
+verify tile map, zoom performance), KI-24 … KI-26 (tile opacity slider,
+Run-step tile map, Verify "Open output folder" button) and KI-27 … KI-29
+(combo popup sizing, 34 px spin-box arrow/focus styling, QET1 hidden as an
+advanced custom-loader format with PNG fallback and no PNG-only relics) are
+also user-verified on screen — all items (KI-1 … KI-29) in
 [`docs/KNOWN-ISSUES.md`](docs/KNOWN-ISSUES.md) are closed. See
 [`docs/STATUS.md`](docs/STATUS.md) for live details. The real provider dataset
 is tiled and verified in both formats (see below).
