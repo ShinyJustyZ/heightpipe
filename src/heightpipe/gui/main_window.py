@@ -35,6 +35,7 @@ from heightpipe.gui.pages.verify_page import VerifyPage
 from heightpipe.gui.pages.zoom_page import ZoomPage
 from heightpipe.gui.settings_dialog import SettingsDialog
 from heightpipe.gui.state import WizardState
+from heightpipe.gui.widgets.basemap_store import BasemapTileStore
 from heightpipe.gui.widgets.map_pane import MapPane
 from heightpipe.gui.widgets.wrapping import apply_wrapping_label_policy
 
@@ -62,6 +63,9 @@ class MainWindow(QMainWindow):
         self.setMinimumSize(840, 620)
         self.state = WizardState(
             settings=settings if settings is not None else self._load_settings()
+        )
+        self._basemap_store = BasemapTileStore(
+            parent=self, url_template=self.state.settings.basemap_tile_url
         )
         self._busy = False
         self._settings_save_timer = QTimer(self)
@@ -196,7 +200,7 @@ class MainWindow(QMainWindow):
         self.map_pane.basemapToggled.connect(self._on_basemap_toggled)
         self.map_pane.opacityChanged.connect(self._on_opacity_changed)
         self.map_pane.tileOpacityChanged.connect(self._on_tile_opacity_changed)
-        self.map_pane.apply_basemap(self.state.settings.basemap_enabled)
+        self._apply_basemap_settings()
         self.map_pane.set_opacity(round(float(self.state.settings.basemap_opacity) * 100))
         self.map_pane.set_tile_opacity(round(float(self.state.settings.tile_opacity) * 100))
         self.run_page.debug_toggled.connect(self._set_debug_logging)
@@ -371,12 +375,30 @@ class MainWindow(QMainWindow):
         self._go_to(index - 1)
 
     # ------------------------------------------------------------------ menu actions
+    def _apply_basemap_settings(self) -> None:
+        settings = self.state.settings
+        self.map_pane.apply_basemap(settings.basemap_enabled, self._basemap_store)
+        self.map_pane.apply_attribution(
+            settings.basemap_attribution,
+            settings.basemap_attribution_url,
+            settings.basemap_issue_url,
+        )
+
     def open_settings(self) -> None:
         dialog = SettingsDialog(self.state.settings, self)
         if dialog.exec() == QDialog.DialogCode.Accepted and dialog.result_settings is not None:
+            old = self.state.settings
             self.state.settings = dialog.result_settings
+            old_store = None
+            if old.basemap_tile_url != self.state.settings.basemap_tile_url:
+                old_store = self._basemap_store
+                self._basemap_store = BasemapTileStore(
+                    parent=self, url_template=self.state.settings.basemap_tile_url
+                )
             self.statusBar().showMessage(self._settings_summary())
-            self.map_pane.apply_basemap(self.state.settings.basemap_enabled)
+            self._apply_basemap_settings()
+            if old_store is not None:
+                old_store.deleteLater()
             self.map_pane.set_opacity(round(float(self.state.settings.basemap_opacity) * 100))
             self.map_pane.set_tile_opacity(round(float(self.state.settings.tile_opacity) * 100))
             current = self._current_page()

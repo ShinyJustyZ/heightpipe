@@ -115,6 +115,7 @@ class MapPane(QFrame):
         layout.addWidget(self.caption_label)
 
         self._views: dict[str, QWidget] = {}
+        self._basemap_store = None
 
     # ------------------------------------------------------------------ views
     def register_view(self, key: str, view: QWidget) -> None:
@@ -163,15 +164,27 @@ class MapPane(QFrame):
         self.apply_basemap(bool(checked))
         self.basemapToggled.emit(bool(checked))
 
-    def apply_basemap(self, enabled: bool) -> None:
-        """Apply the basemap toggle to every registered view without re-emitting."""
+    def apply_basemap(self, enabled: bool, store=None) -> None:
+        """Apply the basemap toggle (and optional store) to every registered view."""
+        if store is not None:
+            self._basemap_store = store
         self.basemap_check.blockSignals(True)
         self.basemap_check.setChecked(bool(enabled))
         self.basemap_check.blockSignals(False)
         for view in self._views.values():
             set_basemap = getattr(view, "set_basemap", None)
             if callable(set_basemap):
-                set_basemap(bool(enabled))
+                if self._basemap_store is None:
+                    set_basemap(bool(enabled))
+                else:
+                    set_basemap(bool(enabled), self._basemap_store)
+
+    def apply_attribution(self, text: str, attribution_url: str = "", issue_url: str = "") -> None:
+        """Apply provider credit text/links to every registered map view."""
+        for view in self._views.values():
+            setter = getattr(view, "set_attribution", None)
+            if callable(setter):
+                setter(text, attribution_url, issue_url)
 
     def _on_opacity_changed(self, value: int) -> None:
         self._apply_opacity(value)

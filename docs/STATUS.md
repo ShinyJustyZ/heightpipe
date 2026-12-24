@@ -104,6 +104,42 @@
 - Not installed / not needed: conda, QGIS, CloudCompare, PDAL (external
   engines give clear "not installed" errors).
 
+### OSM basemap hardening (implemented; local-server + offscreen tests green)
+
+- **Caching/revalidation:** `gui/basemap_cache.py` parses Cache-Control
+  (max-age, no-cache, no-store, Age) and Expires; persisted sidecar JSON stores
+  `expires_at`, `fetched_at`, `etag`, `last_modified` per tile. Missing usable
+  headers default to 7 days; legacy tile files without metadata use their mtime
+  + 7 days. Expired tiles send `If-None-Match` and/or `If-Modified-Since`;
+  304 keeps bytes and updates expiry/validators; 200 replaces both. Cache is
+  per provider host (`basemap_cache/<host>/<z>/<x>/<y>.png|.json`), with old
+  root cache readable as legacy OSM only. 304/no-freshness responses do not
+  emit repaint signals, and the attribution overlay caches placement, avoiding
+  repaint/revalidation loops.
+- **Attribution:** `gui/widgets/map_attribution.py` is a rich-text QLabel child
+  of `MapCanvas` (all five map views inherit it), bottom-right, word-wrapped
+  inside the viewport; OSM credit links to
+  `https://www.openstreetmap.org/copyright` and "Report a map issue" to
+  `https://www.openstreetmap.org/fixthemap`; link activation goes through
+  `QDesktopServices.openUrl`. Settings add `basemap_tile_url`,
+  `basemap_attribution`, `basemap_attribution_url`, `basemap_issue_url`
+  (validated; settings dialog fields). `MainWindow` builds the store from the
+  configured URL and replaces it when the URL changes.
+- **User-Agent / HTTP:** User-Agent version comes from installed package
+  metadata (`importlib.metadata.version("heightpipe")`, currently 0.1.0).
+  `QNetworkRequest.Http2AllowedAttribute` is set true; verified on a real OSM
+  map view (`http2_used=True`). Contact URL/email for the User-Agent is still
+  an open issue until the future GitHub repo URL exists.
+- **Verification:** full suite green (**392 passed, 1 skipped**), ruff clean;
+  local-server tests cover fresh/expired/304/updated-200/missing headers/
+  Expires/persistence/repaint-loop; offscreen attribution tests cover links,
+  geometry and no-repaint; full MainWindow GUI run on Windows verified the
+  clickable credit and both link URLs with an intercepted
+  `QDesktopServices.openUrl` (real browser launch not automated). Real OSM
+  normal-view run cached 12 tiles at zoom 11 over HTTP/2; second run served 10
+  fresh from disk and revalidated 2 expired tiles with 304. No prefetch/bulk
+  download added.
+
 ## Next task (start here)
 
 **KI-19 … KI-23 are verified by the user and ticked. KI-24 … KI-26 are

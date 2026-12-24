@@ -58,9 +58,13 @@ Zoom & format → Run → Preview & map → Verify report**:
    or Skip).
 5. Preview tiles on the pan/zoom map, draw cross-section profiles and hover the
    chart to read elevations while the linked point is marked on the tile. The
-   map views have an optional OpenStreetMap basemap (cached; plain-grid
-   fallback offline; attribution shown; `HEIGHTPIPE_BASEMAP=off` disables
-   fetching).
+   map views have an optional online basemap (OpenStreetMap by default; tile
+   URL, attribution and report-issue link are configurable in Settings).
+   Cached tiles honour Cache-Control/Expires (7-day default when absent) and
+   expired tiles are revalidated with conditional requests; the cache is kept
+   per provider host. The attribution is a clickable credit to the OSM
+   copyright page plus a "Report a map issue" link; plain-grid fallback offline;
+   `HEIGHTPIPE_BASEMAP=off` disables fetching.
 6. The Verify report page shows the report, bounds.txt (copy button), and a
    sortable per-tile browser; **Run verification again** re-verifies at any
    time in full mode without freezing the UI.

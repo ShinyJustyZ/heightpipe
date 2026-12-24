@@ -19,13 +19,24 @@ def test_settings_defaults_match_plan():
     assert s.basemap_enabled is True
     assert s.basemap_opacity == 0.65
     assert s.tile_opacity == 0.75
+    assert s.basemap_tile_url == "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+    assert s.basemap_attribution == "© OpenStreetMap contributors"
+    assert s.basemap_attribution_url == "https://www.openstreetmap.org/copyright"
+    assert s.basemap_issue_url == "https://www.openstreetmap.org/fixthemap"
 
 
 @pytest.mark.parametrize("mode", ["full", "fast", "skip"])
 def test_settings_verify_mode_and_basemap_roundtrip(tmp_path, mode):
     path = tmp_path / "settings.json"
     original = Settings(
-        verify_mode=mode, basemap_enabled=False, basemap_opacity=0.4, tile_opacity=0.35
+        verify_mode=mode,
+        basemap_enabled=False,
+        basemap_opacity=0.4,
+        tile_opacity=0.35,
+        basemap_tile_url="https://tiles.example.org/{z}/{x}/{y}.png",
+        basemap_attribution="© Example Maps",
+        basemap_attribution_url="https://example.org/copyright",
+        basemap_issue_url="",
     )
     save(path, original)
     loaded = load(path)
@@ -33,6 +44,10 @@ def test_settings_verify_mode_and_basemap_roundtrip(tmp_path, mode):
     assert loaded.basemap_enabled is False
     assert loaded.basemap_opacity == 0.4
     assert loaded.tile_opacity == 0.35
+    assert loaded.basemap_tile_url == "https://tiles.example.org/{z}/{x}/{y}.png"
+    assert loaded.basemap_attribution == "© Example Maps"
+    assert loaded.basemap_attribution_url == "https://example.org/copyright"
+    assert loaded.basemap_issue_url == ""
     assert loaded.to_dict()["verify_mode"] == mode
 
 
@@ -133,6 +148,14 @@ def test_load_invalid_value_raises_config_error(tmp_path):
         (dict(tile_opacity=-0.1), "tile_opacity"),
         (dict(tile_opacity=1.1), "tile_opacity"),
         (dict(tile_opacity=False), "tile_opacity"),
+        (dict(basemap_tile_url="https://tile.example.org/{z}/{x}.png"), "basemap_tile_url"),
+        (dict(basemap_tile_url="ftp://tile.example.org/{z}/{x}/{y}.png"), "basemap_tile_url"),
+        (dict(basemap_tile_url=None), "basemap_tile_url"),
+        (dict(basemap_attribution="   "), "basemap_attribution"),
+        (dict(basemap_attribution=123), "basemap_attribution"),
+        (dict(basemap_attribution_url="javascript:alert(1)"), "basemap_attribution_url"),
+        (dict(basemap_attribution_url=5), "basemap_attribution_url"),
+        (dict(basemap_issue_url="not a url"), "basemap_issue_url"),
     ],
 )
 def test_settings_reject_invalid_values(kwargs, fragment):

@@ -8,6 +8,7 @@ import os
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from heightpipe.config import defaults
 from heightpipe.core.errors import ConfigError
@@ -34,6 +35,10 @@ class Settings:
     basemap_enabled: bool = defaults.DEFAULT_BASEMAP_ENABLED
     basemap_opacity: float = defaults.DEFAULT_BASEMAP_OPACITY
     tile_opacity: float = defaults.DEFAULT_TILE_OPACITY
+    basemap_tile_url: str = defaults.BASEMAP_URL_TEMPLATE
+    basemap_attribution: str = defaults.BASEMAP_ATTRIBUTION
+    basemap_attribution_url: str = defaults.BASEMAP_ATTRIBUTION_URL
+    basemap_issue_url: str = defaults.BASEMAP_ISSUE_URL
 
     def __post_init__(self) -> None:
         self.validate()
@@ -99,10 +104,42 @@ class Settings:
             or not 0.0 <= float(self.tile_opacity) <= 1.0
         ):
             raise ConfigError(f"tile_opacity must be a number in 0..1, got {self.tile_opacity!r}")
+        self._validate_basemap_provider()
+
+    def _validate_basemap_provider(self) -> None:
+        template = self.basemap_tile_url
+        if not isinstance(template, str) or not all(
+            token in template for token in ("{z}", "{x}", "{y}")
+        ):
+            raise ConfigError(
+                "basemap_tile_url must be a string template containing {z}, {x} and {y}, "
+                f"got {template!r}"
+            )
+        parsed = urlsplit(template.strip())
+        if parsed.scheme not in ("http", "https") or not parsed.netloc:
+            raise ConfigError(f"basemap_tile_url must be an http(s) URL template, got {template!r}")
+        if not isinstance(self.basemap_attribution, str) or not self.basemap_attribution.strip():
+            raise ConfigError(
+                f"basemap_attribution must be a non-empty string, got {self.basemap_attribution!r}"
+            )
+        for name in ("basemap_attribution_url", "basemap_issue_url"):
+            value = getattr(self, name)
+            if not isinstance(value, str):
+                raise ConfigError(f"{name} must be a string, got {value!r}")
+            if value.strip() and not _is_http_url(value):
+                raise ConfigError(f"{name} must be an http(s) URL or empty, got {value!r}")
 
     def to_dict(self) -> dict[str, Any]:
         """Return a plain dict suitable for JSON serialization."""
         return asdict(self)
+
+
+def _is_http_url(value: str) -> bool:
+    try:
+        parsed = urlsplit(str(value).strip())
+    except ValueError:
+        return False
+    return parsed.scheme in ("http", "https") and bool(parsed.netloc)
 
 
 def config_dir() -> Path:

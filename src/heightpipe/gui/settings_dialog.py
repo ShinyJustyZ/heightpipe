@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
     QFormLayout,
     QFrame,
     QLabel,
+    QLineEdit,
     QMessageBox,
     QScrollArea,
     QSpinBox,
@@ -40,8 +41,13 @@ VERIFY_HINT = (
 )
 BASEMAP_HINT = (
     "Optional; toggle it and adjust the basemap opacity on the map pane. Tiles are fetched "
-    "asynchronously and cached in the user config folder; no network is needed — the fallback "
-    "is a plain dark grid."
+    "asynchronously and cached in the user config folder; cache headers are honoured and "
+    "expired tiles are revalidated. Without network the fallback is a plain dark grid."
+)
+BASEMAP_PROVIDER_HINT = (
+    "The tile URL template must contain {z}, {x} and {y}. Cached tiles are kept in a separate "
+    "folder per provider host. The attribution text/link and optional report-an-issue link are "
+    "shown under every map; leave a link empty to show plain text or hide that link."
 )
 
 
@@ -135,16 +141,29 @@ class SettingsDialog(QDialog):
             self.resampling_combo.setCurrentIndex(index)
         form.addRow("Tile resampling:", self.resampling_combo)
 
-        self.basemap_check = QCheckBox("Show online basemap (OpenStreetMap) in map views")
+        self.basemap_check = QCheckBox(
+            "Show online basemap (OpenStreetMap by default) in map views"
+        )
         self.basemap_check.setChecked(bool(settings.basemap_enabled))
         self.basemap_check.setToolTip(
-            "Map views draw OpenStreetMap tiles underneath the tile grid/source footprint "
-            "(cached locally, proper attribution shown). When offline they fall back to a plain "
-            "grid; HEIGHTPIPE_BASEMAP=off disables fetching entirely."
+            "Map views draw online tiles underneath the tile grid/source footprint (cached "
+            "locally, clickable attribution shown). When offline they fall back to a plain grid; "
+            "HEIGHTPIPE_BASEMAP=off disables fetching entirely."
         )
         form.addRow("Map basemap:", self.basemap_check)
         self.basemap_hint = self._hint(BASEMAP_HINT)
         form.addRow("", self.basemap_hint)
+
+        self.tile_url_edit = QLineEdit(settings.basemap_tile_url)
+        form.addRow("Basemap tile URL:", self.tile_url_edit)
+        self.attribution_edit = QLineEdit(settings.basemap_attribution)
+        form.addRow("Attribution text:", self.attribution_edit)
+        self.attribution_url_edit = QLineEdit(settings.basemap_attribution_url)
+        form.addRow("Attribution link:", self.attribution_url_edit)
+        self.issue_url_edit = QLineEdit(settings.basemap_issue_url)
+        form.addRow("Report map issue link:", self.issue_url_edit)
+        self.basemap_provider_hint = self._hint(BASEMAP_PROVIDER_HINT)
+        form.addRow("", self.basemap_provider_hint)
 
         content_layout.addLayout(form)
         self.qet1_note = self._hint("")
@@ -224,6 +243,10 @@ class SettingsDialog(QDialog):
             workers=None if workers_value == 0 else workers_value,
             verify_mode=str(self.verify_combo.currentData() or defaults.DEFAULT_VERIFY_MODE),
             basemap_enabled=bool(self.basemap_check.isChecked()),
+            basemap_tile_url=self.tile_url_edit.text().strip(),
+            basemap_attribution=self.attribution_edit.text().strip(),
+            basemap_attribution_url=self.attribution_url_edit.text().strip(),
+            basemap_issue_url=self.issue_url_edit.text().strip(),
         )
 
     def _accept(self) -> None:

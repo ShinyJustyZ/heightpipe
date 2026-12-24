@@ -403,7 +403,8 @@ class MapView(MapCanvas):
         text = metrics.elidedText(MAP_HINT, Qt.TextElideMode.ElideRight, max_text)
         width = min(float(self.width() - 12), metrics.horizontalAdvance(text) + 10.0)
         height = metrics.height() + 4.0
-        bottom = self.height() - (metrics.height() + 16 if self._basemap_enabled else 6)
+        reserve = max(metrics.height() + 16, self.attribution_reserved_height() + 8)
+        bottom = self.height() - (reserve if self._basemap_enabled else 6)
         rect = QRectF(6, bottom - height, width, height)
         painter.fillRect(rect, QColor(15, 23, 42, 190))
         painter.setPen(QColor("#cbd5e1"))

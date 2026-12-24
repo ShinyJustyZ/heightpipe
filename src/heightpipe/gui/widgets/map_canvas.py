@@ -10,10 +10,10 @@ from PySide6.QtWidgets import QWidget
 
 from heightpipe.gui import basemap
 from heightpipe.gui.widgets.basemap_store import BasemapTileStore, shared_basemap_store
+from heightpipe.gui.widgets.map_attribution import MapAttribution
 
 BACKDROP = QColor("#0f172a")
 FALLBACK_GRID = QColor("#1e293b")
-ATTRIBUTION = basemap.BASEMAP_ATTRIBUTION
 DRAG_THRESHOLD = 4.0
 
 
@@ -39,6 +39,10 @@ class MapCanvas(QWidget):
         self._basemap_opacity = 0.65
         self._store: BasemapTileStore | None = None
         self._tiles_drawn = False
+        self._attribution = basemap.BASEMAP_ATTRIBUTION
+        self._attribution_url = basemap.BASEMAP_ATTRIBUTION_URL
+        self._issue_url = basemap.BASEMAP_ISSUE_URL
+        self._attribution_overlay = MapAttribution(self)
         self._drag_button: Qt.MouseButton | None = None
         self._drag_origin = QPointF()
         self._drag_last = QPointF()
@@ -75,6 +79,8 @@ class MapCanvas(QWidget):
                 self._store = store
                 self._store.tileReady.connect(self._on_tile_ready)
         self._basemap_enabled = enabled
+        if not enabled:
+            self._attribution_overlay.hide()
         self.update()
 
     @property
@@ -93,6 +99,25 @@ class MapCanvas(QWidget):
     @property
     def basemap_store(self) -> BasemapTileStore | None:
         return self._store if self._basemap_enabled else None
+
+    @property
+    def attribution_overlay(self) -> MapAttribution:
+        """The clickable credit overlay child widget (for layout/tests)."""
+        return self._attribution_overlay
+
+    def set_attribution(self, text: str, attribution_url: str = "", issue_url: str = "") -> None:
+        """Set provider credit text and links shown with the basemap layer."""
+        self._attribution = str(text)
+        self._attribution_url = str(attribution_url)
+        self._issue_url = str(issue_url)
+        self._sync_attribution()
+        self.update()
+
+    def attribution_reserved_height(self) -> int:
+        """Height occupied by the attribution overlay (used to keep the hint clear of it)."""
+        if not self._attribution_overlay.isVisible():
+            return 0
+        return self._attribution_overlay.height() + 8
 
     def _on_tile_ready(self) -> None:
         self.update()
@@ -120,6 +145,7 @@ class MapCanvas(QWidget):
         self.transform.height = float(max(1, self.height()))
         if self._fit_mode:
             self.fit_view()
+        self._sync_attribution()
 
     def wheelEvent(self, event) -> None:  # noqa: N802 - Qt override
         if not self._has_content():
@@ -202,10 +228,10 @@ class MapCanvas(QWidget):
             self._tiles_drawn = False
             self._paint_basemap(painter)
             self.paint_overlay(painter)
-            self._paint_attribution(painter)
         else:
             self.paint_empty(painter)
         painter.end()
+        self._sync_attribution()
 
     def _paint_basemap(self, painter: QPainter) -> None:
         store = self.basemap_store
@@ -244,21 +270,16 @@ class MapCanvas(QWidget):
             sx1, sy1 = self.transform.world_to_screen(wx1, wy1)
             painter.drawRect(QRectF(sx0, sy0, sx1 - sx0, sy1 - sy0))
 
-    def _paint_attribution(self, painter: QPainter) -> None:
-        if not self._basemap_enabled:
+    def _sync_attribution(self) -> None:
+        overlay = self._attribution_overlay
+        if not self._basemap_enabled or not self._has_content():
+            overlay.hide()
             return
-        text = (
-            f"Basemap {ATTRIBUTION}"
-            if self._tiles_drawn
-            else "Basemap offline — plain grid fallback"
-        )
-        metrics = painter.fontMetrics()
-        width = metrics.horizontalAdvance(text) + 10
-        height = metrics.height() + 4
-        rect = QRectF(self.width() - width - 6, self.height() - height - 6, width, height)
-        painter.fillRect(rect, QColor(15, 23, 42, 200))
-        painter.setPen(QColor("#e2e8f0"))
-        painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, text)
+        if self._tiles_drawn:
+            overlay.set_credits(self._attribution, self._attribution_url, self._issue_url)
+        else:
+            overlay.set_offline()
+        overlay.place(self.width(), self.height())
 
 
 __all__ = ["MapCanvas"]

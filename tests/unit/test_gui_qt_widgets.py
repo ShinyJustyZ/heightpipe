@@ -241,13 +241,24 @@ def test_settings_dialog_roundtrip_verify_mode_basemap_and_lidar_config(
         assert "Tile precision is unchanged" in dialog.zstd_hint.text()
         dialog.verify_combo.setCurrentIndex(dialog.verify_combo.findData("skip"))
         dialog.basemap_check.setChecked(True)
+        dialog.tile_url_edit.setText("https://tiles.example.org/{z}/{x}/{y}.png")
+        dialog.attribution_edit.setText("© Example Maps")
+        dialog.attribution_url_edit.setText("https://example.org/copyright")
+        dialog.issue_url_edit.setText("https://example.org/issues")
         dialog._accept()  # noqa: SLF001
         result = dialog.result_settings
         assert result is not None
         assert result.verify_mode == "skip" and result.basemap_enabled is True
+        assert result.basemap_tile_url == "https://tiles.example.org/{z}/{x}/{y}.png"
+        assert result.basemap_attribution == "© Example Maps"
+        assert result.basemap_attribution_url == "https://example.org/copyright"
+        assert result.basemap_issue_url == "https://example.org/issues"
         assert result.lidar_config == lidar_config
         saved = load(tmp_path / "cfg" / "settings.json")
         assert saved.verify_mode == "skip" and saved.basemap_enabled is True
+        assert saved.basemap_tile_url == result.basemap_tile_url
+        assert saved.basemap_attribution == "© Example Maps"
+        assert saved.basemap_issue_url == "https://example.org/issues"
     finally:
         dialog.close()
 

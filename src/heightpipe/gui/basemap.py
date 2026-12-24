@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import hashlib
 import math
 import os
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from heightpipe.config import defaults
 from heightpipe.core.models import Bounds
@@ -17,6 +20,8 @@ WORLD_HALF = defaults.HALF_CIRCUMFERENCE
 MAX_LAT = defaults.MAX_MERCATOR_LAT
 BASEMAP_URL_TEMPLATE = defaults.BASEMAP_URL_TEMPLATE
 BASEMAP_ATTRIBUTION = defaults.BASEMAP_ATTRIBUTION
+BASEMAP_ATTRIBUTION_URL = defaults.BASEMAP_ATTRIBUTION_URL
+BASEMAP_ISSUE_URL = defaults.BASEMAP_ISSUE_URL
 BASEMAP_MAX_ZOOM = defaults.BASEMAP_MAX_ZOOM
 _OFF_VALUES = {"0", "off", "false", "no", "none", "disabled"}
 
@@ -75,8 +80,42 @@ def cache_path(cache_dir: Path | str, z: int, x: int, y: int) -> Path:
     return Path(cache_dir) / str(int(z)) / str(int(x)) / f"{int(y)}.png"
 
 
+def meta_path(tile_path: Path | str) -> Path:
+    """Sidecar metadata path (cache headers/validators) for one cached tile."""
+    return Path(tile_path).with_suffix(".json")
+
+
+def provider_key(url_template: str) -> str:
+    """Stable filesystem-safe key for a tile URL's host (separate cache per provider)."""
+    try:
+        netloc = urlsplit(str(url_template).strip()).netloc.lower()
+    except ValueError:
+        netloc = ""
+    host = netloc.rsplit("@", 1)[-1]
+    key = re.sub(r"[^a-z0-9._-]+", "_", host).strip("._")
+    if key:
+        return key
+    digest = hashlib.sha256(str(url_template).encode("utf-8")).hexdigest()[:12]
+    return f"provider-{digest}"
+
+
+def provider_cache_dir(cache_dir: Path | str, url_template: str) -> Path:
+    """Provider-specific subfolder beneath the basemap cache root."""
+    return Path(cache_dir) / provider_key(url_template)
+
+
+def provider_tile_path(cache_dir: Path | str, url_template: str, z: int, x: int, y: int) -> Path:
+    """Tile path inside the provider-specific cache folder."""
+    return cache_path(provider_cache_dir(cache_dir, url_template), z, x, y)
+
+
+def is_default_osm_provider(url_template: str) -> bool:
+    """True when the template belongs to the default OpenStreetMap tile host."""
+    return provider_key(url_template) == provider_key(defaults.BASEMAP_URL_TEMPLATE)
+
+
 def default_cache_dir() -> Path:
-    """Per-user basemap cache folder (inside the HeightPipe config dir)."""
+    """Per-user basemap cache root (provider subfolders live beneath it)."""
     from heightpipe.config.settings import config_dir
 
     return config_dir() / "basemap_cache"
@@ -179,7 +218,9 @@ class ViewTransform:
 
 __all__ = [
     "BASEMAP_ATTRIBUTION",
+    "BASEMAP_ATTRIBUTION_URL",
     "BASEMAP_ENV",
+    "BASEMAP_ISSUE_URL",
     "BASEMAP_MAX_ZOOM",
     "BASEMAP_URL_TEMPLATE",
     "TILE_SIZE",
@@ -188,10 +229,15 @@ __all__ = [
     "bounds_to_world",
     "cache_path",
     "default_cache_dir",
+    "is_default_osm_provider",
     "lonlat_to_world",
     "mercator_to_world",
+    "meta_path",
     "pick_tile_zoom",
     "plan_cells_world_rect",
+    "provider_cache_dir",
+    "provider_key",
+    "provider_tile_path",
     "tile_url",
     "tile_world_rect",
     "visible_tiles",

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+from heightpipe.config import defaults
 from heightpipe.core.models import Bounds
 from heightpipe.gui import basemap
 from heightpipe.pipeline.source_footprint import (
@@ -41,6 +42,24 @@ def test_tile_world_rect_plan_rect_and_mercator():
 def test_tile_url_and_cache_path(tmp_path):
     assert basemap.tile_url("https://t/{z}/{x}/{y}.png", 3, 5, 7) == "https://t/3/5/7.png"
     assert basemap.cache_path(tmp_path, 3, 5, 7) == tmp_path / "3" / "5" / "7.png"
+
+
+def test_provider_cache_is_separate_per_host_and_meta_path(tmp_path):
+    assert basemap.provider_key(defaults.BASEMAP_URL_TEMPLATE) == "tile.openstreetmap.org"
+    osm = basemap.provider_cache_dir(tmp_path, defaults.BASEMAP_URL_TEMPLATE)
+    other = basemap.provider_cache_dir(tmp_path, "https://tiles.example.org/{z}/{x}/{y}.png")
+    local = basemap.provider_cache_dir(tmp_path, "http://127.0.0.1:8080/t/{z}/{x}/{y}.png")
+    assert osm != other and osm != local
+    assert osm == tmp_path / "tile.openstreetmap.org"
+    assert other == tmp_path / "tiles.example.org"
+    assert ":" not in local.name
+    tile = basemap.provider_tile_path(
+        tmp_path, "https://tiles.example.org/{z}/{x}/{y}.png", 3, 5, 7
+    )
+    assert tile == other / "3" / "5" / "7.png"
+    assert basemap.meta_path(tile) == other / "3" / "5" / "7.json"
+    assert basemap.is_default_osm_provider(defaults.BASEMAP_URL_TEMPLATE) is True
+    assert basemap.is_default_osm_provider("https://tiles.example.org/{z}/{x}/{y}.png") is False
 
 
 def test_pick_tile_zoom_keeps_tiles_near_256px():
