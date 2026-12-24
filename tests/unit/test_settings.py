@@ -18,17 +18,21 @@ def test_settings_defaults_match_plan():
     assert s.verify_mode == "full"
     assert s.basemap_enabled is True
     assert s.basemap_opacity == 0.65
+    assert s.tile_opacity == 0.75
 
 
 @pytest.mark.parametrize("mode", ["full", "fast", "skip"])
 def test_settings_verify_mode_and_basemap_roundtrip(tmp_path, mode):
     path = tmp_path / "settings.json"
-    original = Settings(verify_mode=mode, basemap_enabled=False, basemap_opacity=0.4)
+    original = Settings(
+        verify_mode=mode, basemap_enabled=False, basemap_opacity=0.4, tile_opacity=0.35
+    )
     save(path, original)
     loaded = load(path)
     assert loaded.verify_mode == mode
     assert loaded.basemap_enabled is False
     assert loaded.basemap_opacity == 0.4
+    assert loaded.tile_opacity == 0.35
     assert loaded.to_dict()["verify_mode"] == mode
 
 
@@ -126,6 +130,9 @@ def test_load_invalid_value_raises_config_error(tmp_path):
         (dict(basemap_opacity=1.1), "basemap_opacity"),
         (dict(basemap_opacity=True), "basemap_opacity"),
         (dict(basemap_opacity="high"), "basemap_opacity"),
+        (dict(tile_opacity=-0.1), "tile_opacity"),
+        (dict(tile_opacity=1.1), "tile_opacity"),
+        (dict(tile_opacity=False), "tile_opacity"),
     ],
 )
 def test_settings_reject_invalid_values(kwargs, fragment):

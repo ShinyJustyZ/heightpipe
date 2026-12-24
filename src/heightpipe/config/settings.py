@@ -33,6 +33,7 @@ class Settings:
     verify_mode: str = defaults.DEFAULT_VERIFY_MODE
     basemap_enabled: bool = defaults.DEFAULT_BASEMAP_ENABLED
     basemap_opacity: float = defaults.DEFAULT_BASEMAP_OPACITY
+    tile_opacity: float = defaults.DEFAULT_TILE_OPACITY
 
     def __post_init__(self) -> None:
         self.validate()
@@ -91,6 +92,13 @@ class Settings:
             raise ConfigError(
                 f"basemap_opacity must be a number in 0..1, got {self.basemap_opacity!r}"
             )
+        if (
+            not isinstance(self.tile_opacity, (int, float))
+            or isinstance(self.tile_opacity, bool)
+            or not math.isfinite(float(self.tile_opacity))
+            or not 0.0 <= float(self.tile_opacity) <= 1.0
+        ):
+            raise ConfigError(f"tile_opacity must be a number in 0..1, got {self.tile_opacity!r}")
 
     def to_dict(self) -> dict[str, Any]:
         """Return a plain dict suitable for JSON serialization."""

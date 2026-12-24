@@ -15,18 +15,20 @@
   on screen in Windows light and dark mode ("everything looks right to my
   eyes"). All KI boxes in `docs/KNOWN-ISSUES.md` are ticked; the user accepted
   the app without walking `docs/gui-smoke.md` item by item.
-- **Follow-up feedback (KI-19 … KI-23) — implemented, awaiting user
-  verification on screen:** the two-pane map-on-the-side layout (KI-23,
-  covering KI-19), Verify-report tile map with row↔tile selection (KI-22),
-  stronger tile-grid contrast + persisted basemap opacity slider (KI-20), and
-  the huge-plan Step 3 performance fix (KI-21) are in the working tree and
-  tested. The KI boxes stay open until the user confirms on screen in light and
-  dark mode.
+- **Follow-up feedback (KI-19 … KI-23) — verified by the user on screen and
+  ticked:** the two-pane map-on-the-side layout (KI-23, covering KI-19),
+  Verify-report tile map with row↔tile selection (KI-22), stronger tile-grid
+  contrast + basemap opacity slider (KI-20), and the huge-plan Step 3
+  performance fix (KI-21). User feedback: map on the side "looks really
+  good", zoom is fine, "everything else looks fine". **New follow-up
+  feedback is logged as KI-24 … KI-26** in `docs/KNOWN-ISSUES.md` (tile
+  overlay opacity slider, Run-step tile map + wording, Verify "Open output
+  folder" button) — implemented, awaiting user on-screen verification.
   Still optional/unverified: LiDAR on a real `.las`/`.laz` dataset (none on
   this machine), real runs of the optional CloudCompare/PDAL engines,
   XYZ/ASC/TIN inputs (future scope).
-- **Last commit:** `KI-23: map pane beside controls (KI-19..KI-22)` (see
-  `git log`).
+- **Last commit:** `KI-24..KI-26: tile opacity, run map, open output folder`
+  (see `git log`).
 - **Code state:** Stage 0 core/config/util + Stage 1 `geo/` + Stage 2
   `formats/` + `tiling/` + Stage 3 `pipeline/` + Stage 4 `lidar/` + Stage 5
   GUI foundation + Stage 6 preview (`preview/colormap.py`, `hillshade.py`,
@@ -51,13 +53,17 @@
   caps), `MapView` visible-only / sub-pixel bucketed painting +
   `PlannedGridModel`, `gui/controllers/verify_map.py` (verify map model and
   caption), `VerifyPage` row↔tile map selection, `Settings.basemap_opacity`,
-  persisted settings from the map toolbar. Tests green (**359 passed, 1
-  skipped** — the skipped test is the non-Windows read-only folder check;
-  includes offscreen `tests/unit/test_gui_map_pane.py`), `ruff check` +
-  `ruff format --check` clean. Offscreen GUI screenshot review of every page
-  at 1000×900 and 860×700 in the forced light palette; scripts in temp dir,
-  not committed. Real-data PNG smoke rerun (`--resume`, existing output): 0
-  written, 4703 existing, 797 empty, 0 failed, independent verify OK.
+  persisted settings from the map toolbar. **Follow-up batch 2 (KI-24 …
+  KI-26):** tile overlay opacity slider (`Settings.tile_opacity`,
+  `MapView.set_tile_opacity`), Run-page post-run tile map (`RunPage.map_view`
+  / `_sync_map`), Verify-page "Open output folder" button
+  (`QDesktopServices`). Tests green (**364 passed, 1 skipped** — the skipped
+  test is the non-Windows read-only folder check; includes offscreen
+  `tests/unit/test_gui_map_pane.py`), `ruff check` + `ruff format --check`
+  clean. Offscreen GUI screenshot review of every page at 1000×900 and
+  860×700 in the forced light palette; scripts in temp dir, not committed.
+  Real-data PNG smoke rerun (`--resume`, existing output): 0 written, 4703
+  existing, 797 empty, 0 failed, independent verify OK.
 - **Real-data smoke test (Stage 8 batch 2, fresh outputs):**
   - **PNG** `out/SampleProvider/` — zoom 16, 5500 planned, **4703 written**,
     **797 skipped empty**, **0 failed**; independent verify **OK**
@@ -100,13 +106,13 @@
 
 ## Next task (start here)
 
-**Follow-up feedback KI-19 … KI-23 is implemented and awaiting user
-verification on screen (not ticked yet in `docs/KNOWN-ISSUES.md`):**
+**KI-19 … KI-23 are verified by the user and ticked. KI-24 … KI-26 are
+implemented and awaiting user verification on screen:**
 
-1. Ask the user to launch the GUI and walk the follow-up checklist in
-   `docs/KNOWN-ISSUES.md` (KI-19/KI-23 map pane, KI-20 contrast + opacity,
-   KI-21 Step 3 high zoom, KI-22 Verify map/row sync) in light and dark mode.
-   Tick KI-19 together with KI-23 only after the user confirms.
+1. Ask the user to launch the GUI and check the KI-24 … KI-26 items in
+   `docs/KNOWN-ISSUES.md` (tile opacity slider vs basemap opacity, Run-step
+   tile map after completion + wording, Verify "Open output folder" button) in
+   light and dark mode, then tick them.
 2. Optional / out-of-scope items that remain open:
    - No real `.las`/`.laz` dataset exists on this machine: ask the user for one
      to verify the LiDAR path on real data (synthetic LAS/LAZ coverage is green;
@@ -117,7 +123,27 @@ verification on screen (not ticked yet in `docs/KNOWN-ISSUES.md`):**
      (ignored by resume).
    - `verify_page.py`/`inspect_page.py` exceed the soft ~300-line guideline.
 
-### Follow-up feedback implementation log (KI-19 … KI-23, awaiting user verification)
+### Follow-up feedback implementation log (KI-24 … KI-26, awaiting user verification)
+
+- **KI-24 (tile overlay opacity):** the map-pane toolbar keeps the working
+  "Basemap opacity" slider and adds a second "Tile opacity" slider (0–100%,
+  default 75%). `MapView.set_tile_opacity()` scales the alpha of every tile
+  status fill (planned/ready/empty/overflow/failed/missing and verify
+  statuses); the basemap, attribution, bounds outline and grid lines are not
+  faded. Persisted as `Settings.tile_opacity` (0..1, validated) with the same
+  debounced settings save.
+- **KI-25 (Run-step map):** `RunPage` now registers its own `MapView` in the
+  shared map pane ("Tile map after run"). Before/during a run it shows the
+  caption "Tile map appears here after the run finishes."; after completion
+  `_sync_map()` builds the dataset preview model from `state.last_run`
+  (ready/empty/overflow/failed cells + source footprints) with a "Run
+  complete — tile map …" caption. Cancelled/failed runs clear it.
+- **KI-26 (Open output folder):** the Verify report page has an "Open output
+  folder" button next to "Run verification again"; it opens the dataset folder
+  (bounds.txt + zoom folders) with `QDesktopServices.openUrl`, is disabled
+  until that folder exists, and shows a readable warning if opening fails.
+
+### Follow-up feedback implementation log (KI-19 … KI-23, verified by user)
 
 - **KI-23 (approved to try) / KI-19:** `gui/widgets/map_pane.py` adds a
   persistent right-hand map pane beside the wizard controls in a draggable
@@ -152,6 +178,18 @@ verification on screen (not ticked yet in `docs/KNOWN-ISSUES.md`):**
   thousands of entries zoomed out.
 
 ### Stage 8 review feedback log
+
+**Follow-up batch (KI-19 … KI-23) user verification:** confirmed on screen —
+map on the side "looks really good", zoom is fine, "everything else looks
+fine". KI-19 (with KI-23), KI-20, KI-21, KI-22 and KI-23 ticked in
+`docs/KNOWN-ISSUES.md`. Follow-up feedback logged as KI-24 … KI-26:
+- **KI-24:** basemap opacity was not the intended control; user wants to
+  reduce the opacity of the tile squares so locations on the basemap show
+  through (basemap opacity slider itself works and stays).
+- **KI-25:** after finishing a run on Step 4 no map appeared; wording is
+  unclear whether the map appears on this step or the next steps — show the
+  tile map on the Run step after completion and clarify the caption.
+- **KI-26:** Step 6 (Verify report): add a button that opens the output folder.
 
 **Stage 8 batch 2 user verification:** confirmed on screen in Windows light and
 dark mode — "everything looks right to my eyes". The user did not walk
@@ -791,6 +829,22 @@ Working CLI now:
   sub-pixel preview/verify cells aggregate into pixel buckets. `DatasetPreviewModel`
   builds an O(1) `_by_tile` lookup on construction and needs no per-tile loop
   in `entry()`.
+- **D44 (KI-24 tile opacity):** status fills use `MapView._tile_opacity`
+  (default `DEFAULT_TILE_OPACITY = 0.75`) instead of the old `CELL_ALPHA`
+  constant; `MapView.set_tile_opacity(0..1)` updates only the fill alpha.
+  `MapPane` has separate "Basemap opacity" and "Tile opacity" sliders, both
+  persisted in `Settings` (`basemap_opacity`, `tile_opacity`) and applied to
+  all registered views via duck-typed setters (`set_basemap_opacity`,
+  `set_tile_opacity`).
+- **D45 (KI-25 Run map):** `RunPage.map_view` is a fifth pane view registered
+  as `"run"` / titled "Tile map after run"; `_sync_map()` is called from
+  `refresh()`, `_start()` and `_on_outcome()` and builds the preview model
+  from `state.last_run` (same statuses as Preview). It is intentionally a
+  separate view from `PreviewPage.map_view` so each page owns its model.
+- **D46 (KI-26 open folder):** `VerifyPage._output_folder()` resolves the
+  report `dataset_dir` (or current verify job dir); the button is enabled only
+  when that directory exists and opens it with `QDesktopServices.openUrl`.
+  External-open calls are never made in tests (monkeypatched).
 
 ## Known gotchas / hints
 
@@ -798,7 +852,13 @@ Working CLI now:
   new page map view with `map_pane.register_view(key, view)` and map the page
   to that key in `_page_map_key`; pages update the caption through
   `WizardPage._set_map_caption(...)`. Do not put map widgets back inside page
-  layouts (the old `source_footprint_panel.py` was removed for KI-23).
+  layouts (the old `source_footprint_panel.py` was removed for KI-23). The
+  Run step registers its own `"run"` view (KI-25); Source/LiDAR still use the
+  placeholder.
+- `MapView._cell_color()` derives alpha from `tile_opacity` (no `CELL_ALPHA`
+  constant anymore). If you add another view with coloured tiles, implement
+  `set_tile_opacity(opacity)` so the map-pane slider reaches it; views
+  without it (e.g. `FootprintView`) are simply skipped by `MapPane`.
 - Never build a `DatasetPreviewModel` for the Step 3 planned map at high zoom
   (KI-21): use `build_planned_map_model()` / `PlannedGridModel`; the planned
   map must not enumerate per-tile entries or call `iter_tiles()`.

@@ -134,18 +134,20 @@ class MainWindow(QMainWindow):
         self.map_pane.register_view("zoom", self.zoom_page.map_view)
         self.map_pane.register_view("preview", self.preview_page.map_view)
         self.map_pane.register_view("verify", self.verify_page.map_view)
+        self.map_pane.register_view("run", self.run_page.map_view)
         self._page_map_key: dict[QWidget, str | None] = {
             self.source_page: None,
             self.inspect_page: "inspect",
             self.lidar_page: None,
             self.zoom_page: "zoom",
-            self.run_page: None,
+            self.run_page: "run",
             self.preview_page: "preview",
             self.verify_page: "verify",
         }
         self._page_map_titles = {
             self.inspect_page: "Source footprint (WGS84)",
             self.zoom_page: "Planned map (before run)",
+            self.run_page: "Tile map after run",
             self.preview_page: "Dataset map",
             self.verify_page: "Verify tile map",
         }
@@ -157,13 +159,6 @@ class MainWindow(QMainWindow):
             self.lidar_page: (
                 "The dataset map appears here after the DEM is prepared; tune the LiDAR filter "
                 "on the left with the before/after hillshades."
-            ),
-            self.run_page: (
-                "The tile map appears here after the run — progress, failures and logs stay "
-                "on the left."
-            ),
-            self.verify_page: (
-                "The verification tile map appears here once a verification report is available."
             ),
         }
         self.splitter = QSplitter(Qt.Orientation.Horizontal)
@@ -200,8 +195,10 @@ class MainWindow(QMainWindow):
             page.map_caption_changed.connect(self._on_map_caption_changed)
         self.map_pane.basemapToggled.connect(self._on_basemap_toggled)
         self.map_pane.opacityChanged.connect(self._on_opacity_changed)
+        self.map_pane.tileOpacityChanged.connect(self._on_tile_opacity_changed)
         self.map_pane.apply_basemap(self.state.settings.basemap_enabled)
         self.map_pane.set_opacity(round(float(self.state.settings.basemap_opacity) * 100))
+        self.map_pane.set_tile_opacity(round(float(self.state.settings.tile_opacity) * 100))
         self.run_page.debug_toggled.connect(self._set_debug_logging)
         self.log_line.connect(self.run_page.append_log)
         self._build_menu()
@@ -300,6 +297,11 @@ class MainWindow(QMainWindow):
         self.state.settings = replace(self.state.settings, basemap_opacity=opacity)
         self._schedule_settings_save()
 
+    def _on_tile_opacity_changed(self, percent: int) -> None:
+        opacity = max(0.0, min(1.0, float(percent) / 100.0))
+        self.state.settings = replace(self.state.settings, tile_opacity=opacity)
+        self._schedule_settings_save()
+
     def _schedule_settings_save(self) -> None:
         self._settings_save_timer.start()
 
@@ -376,6 +378,7 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage(self._settings_summary())
             self.map_pane.apply_basemap(self.state.settings.basemap_enabled)
             self.map_pane.set_opacity(round(float(self.state.settings.basemap_opacity) * 100))
+            self.map_pane.set_tile_opacity(round(float(self.state.settings.tile_opacity) * 100))
             current = self._current_page()
             if current in (
                 self.inspect_page,

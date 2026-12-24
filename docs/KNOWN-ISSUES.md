@@ -14,14 +14,13 @@ Status legend: `[ ]` open · `[x]` fixed and verified.
 > the user on screen** in Windows light and dark mode ("everything looks right
 > to my eyes") and the boxes ticked. The user accepted the app as a whole
 > without walking `docs/gui-smoke.md` item by item (the checklist stays as a
-> reference/regression sheet). Follow-up feedback from the user was received
-> afterwards and is logged as **KI-19 … KI-23** at the bottom of this file:
-> implemented and awaiting user on-screen verification (boxes intentionally
-> still open; **KI-19** is resolved together with the user-approved **KI-23**
-> map-beside-controls layout). Note: KI-15's real-`.las`/`.laz`-data part is
-> still untested because
-> no real LiDAR dataset exists on this machine (synthetic LAS/LAZ coverage is
-> green).
+> reference/regression sheet). **Follow-up batch (KI-19 … KI-23):** verified
+> by the user on screen (map pane "looks really good", zoom fine, "everything
+> else looks fine") and ticked; **KI-19** was ticked together with **KI-23**.
+> New follow-up feedback is logged as **KI-24 … KI-26** at the bottom of this
+> file (implemented, awaiting user verification). Note: KI-15's real-`.las`/
+> `.laz`-data part is still untested because no real LiDAR dataset exists on
+> this machine (synthetic LAS/LAZ coverage is green).
 
 ## Deferred issues (Stage 5 review round 2)
 
@@ -331,13 +330,14 @@ Status legend: `[ ]` open · `[x]` fixed and verified.
   cover settings validation/round-trip, orchestrator modes, CLI flags, `check_source=False`,
   formatters and verify-page skip text.
 
-## Feedback after Stage 8 batch 2 verification (KI-19 … KI-23 — implemented, awaiting user verification)
+## Feedback after Stage 8 batch 2 verification (KI-19 … KI-23 — verified)
 
 Reported by the user after verifying Stage 8 batch 2 on screen (light + dark
-mode). Implemented with tests; boxes stay open until the user confirms on
-screen in light and dark mode. Numbers continue from KI-18.
+mode). Implemented with tests and verified by the user on screen afterwards
+(map pane "looks really good", zoom fine, "everything else looks fine");
+boxes ticked. Numbers continue from KI-18.
 
-### [ ] KI-19 — Dataset maps are too small (squished vertically) — to be resolved by KI-23
+### [x] KI-19 — Dataset maps are too small (squished vertically) — resolved by KI-23
 - **Area:** every dataset map view — Step 2 "Source footprint map (WGS84)"
   (`gui/widgets/source_footprint_panel.py` → `FootprintView`), Step 3
   "Planned map (before run)" and the Preview page dataset map (`MapView` in
@@ -358,14 +358,15 @@ screen in light and dark mode. Numbers continue from KI-18.
   in `gui/widgets/map_view.py`; `zoom_page.py` also sets a 220 px minimum (the
   `MapView` maximum still wins). Consider a larger minimum/preferred height
   (stretch factor, height-for-width or splitter) instead of a hard 300 px cap.
-- **Implementation note (awaiting user verification — with KI-23):** fixed as
+- **Implementation note (verified by user together with KI-23 — "map on the
+  side looks really good"):** fixed as
   part of the KI-23 map-pane layout: `MapView` and `FootprintView` (split to
   `gui/widgets/footprint_view.py`) have only a 240 px minimum and no maximum
   height; they fill the persistent pane (≈575–630 px tall at 1000×900,
   ≈360–430 px at 860×700). Offscreen screenshots confirm the squished map is
   gone on Steps 2/4/6/7; please verify on screen in light and dark mode.
 
-### [ ] KI-20 — Tile grid contrast on the light OSM basemap + basemap opacity slider
+### [x] KI-20 — Tile grid contrast on the light OSM basemap + basemap opacity slider
 - **Area:** basemap + tile-grid painting (`gui/widgets/map_canvas.py`,
   `gui/widgets/map_view.py`), map controls on Step 2/3/Preview, possibly
   Settings.
@@ -385,7 +386,8 @@ screen in light and dark mode. Numbers continue from KI-18.
   planned `#3b6f9c`, empty `#94a3b8`, overflow/failed/missing) and uses a thin
   dark `#0f172a` outline only when cells are ≥ 3 px. Opacity could be applied
   via `painter.setOpacity(...)` while painting the basemap and/or the overlay.
-- **Implementation note (awaiting user verification):** `MapCanvas` now has
+- **Implementation note (verified by user; tile-opacity follow-up is KI-24):**
+  `MapCanvas` now has
   `set_basemap_opacity()` (applied only to the basemap pixmap layer; the
   attribution stays fully readable). The persistent map pane has a "Basemap
   opacity" slider (0–100%, default 65%) next to the basemap checkbox / Reset
@@ -396,7 +398,7 @@ screen in light and dark mode. Numbers continue from KI-18.
   `#0b1220` line whenever cells are ≥ 3 px. Offscreen render over a synthetic
   light basemap looked readable at 65% and 100%; please verify on screen.
 
-### [ ] KI-21 — Step 3: high zoom levels make the preview laggy or freeze the app
+### [x] KI-21 — Step 3: high zoom levels make the preview laggy or freeze the app
 - **Area:** Step 3 "Zoom & format" (`gui/pages/zoom_page.py`), planned-map
   model (`pipeline/preview_stage.py`), `MapView` painting
   (`gui/widgets/map_view.py`).
@@ -413,8 +415,8 @@ screen in light and dark mode. Numbers continue from KI-18.
   `_tile_screen_rect` for each before the visibility test. `draw_grid` is
   already disabled below 3 px per cell, but the per-entry loop still runs on
   every repaint.
-- **Implementation note (awaiting user verification):** Step 3 planned maps
-  use `build_planned_map_model()` → `PlannedGridModel` (uniform planned
+- **Implementation note (verified by user — "Zoom is fine"):** Step 3 planned
+  maps use `build_planned_map_model()` → `PlannedGridModel` (uniform planned
   colour, no per-tile entries, never calls `iter_tiles`; O(1) for millions of
   tiles). `MapView.paint_overlay` paints only the visible tile range computed
   from the transform, fills the uniform planned grid with one rectangle, and
@@ -424,7 +426,7 @@ screen in light and dark mode. Numbers continue from KI-18.
   thousands of entries zoomed out (render under 1 s). Please try Step 3 at
   high zoom levels on screen.
 
-### [ ] KI-22 — Verify report (Step 6): add a tile map and highlight rows on it
+### [x] KI-22 — Verify report (Step 6): add a tile map and highlight rows on it
 - **Area:** `gui/pages/verify_page.py`, `gui/controllers/verify_controller.py`,
   shared `MapView`.
 - **Reported:** it could be nice to have some kind of tile map on the Verify
@@ -435,7 +437,7 @@ screen in light and dark mode. Numbers continue from KI-18.
   basemap like the other maps) linked to the per-tile browser: selecting a row
   highlights (and ideally brings into view) the matching tile cell on the map,
   and clicking a tile on the map could select the matching row/filter.
-- **Implementation note (awaiting user verification):** the Verify tile map
+- **Implementation note (verified by user):** the Verify tile map
   lives in the shared right-hand map pane (KI-23) using `MapView`/`MapCanvas`
   pan/zoom/basemap plumbing, with per-tile status colours (OK green, corrupt
   red, missing yellow, unexpected purple, skipped-empty slate) and a
@@ -446,7 +448,7 @@ screen in light and dark mode. Numbers continue from KI-18.
   `tests/unit/test_gui_map_pane.py` cover both directions. Please verify on
   screen with a real verification report.
 
-### [ ] KI-23 — Whole-app layout: persistent map beside the controls (two-pane layout)
+### [x] KI-23 — Whole-app layout: persistent map beside the controls (two-pane layout)
 - **Area:** overall wizard layout (`gui/main_window.py`, pages), `MapCanvas`/
   `MapView`, page scroll areas, responsive behaviour at 1000×900 and 860×700.
 - **Reported / idea:** "Maybe it's worth changing the layout of the whole app?
@@ -469,7 +471,8 @@ screen in light and dark mode. Numbers continue from KI-18.
 - **Notes:** supersedes the standalone KI-19 fix; overlaps KI-22 (Verify-page
   tile map + row↔tile highlighting) — design the pane so that can plug in
   cleanly. Remember AGENTS.md: ask for on-screen review before ticking the box.
-- **Implementation note (awaiting user verification; covers KI-19):**
+- **Implementation note (verified by user — "map on the side looks really
+  good"; covers KI-19):**
   confirmed with the user up front: pane always visible on all steps (source
   footprint on Step 2, planned grid on Step 4, dataset map on Step 6, verify
   map on Step 7 via KI-22; Source/LiDAR/Run show a short placeholder), right
@@ -481,6 +484,67 @@ screen in light and dark mode. Numbers continue from KI-18.
   QScrollAreas; the dynamic 6/7-step wizard is unchanged. Offscreen screenshots
   at 1000×900 and 860×700 show the tall map with no clipping; please verify on
   screen in light and dark mode and tell us what you would change.
+
+## Feedback after KI-19 … KI-23 verification (open — KI-24 … KI-26)
+
+Reported by the user after verifying the map-pane batch on screen: the map on
+the side "looks really good", zoom is fine, and "everything else looks fine";
+three follow-ups (numbers continue from KI-23). Implemented with tests,
+awaiting user on-screen verification.
+
+### [ ] KI-24 — Tile overlay opacity slider (reduce the squares' opacity, not the basemap)
+- **Area:** map-pane toolbar (`gui/widgets/map_pane.py`), tile painting
+  (`gui/widgets/map_view.py`), `Settings` (`config/settings.py`/`defaults.py`).
+- **Reported:** "Ah, that's not what I meant by basemap opacity. I meant to
+  reduce the opacity of the squares, so you can see what tiles are what
+  location on the basemap. But the opacity on openstreetmap does work."
+- **Expected:** keep the working basemap opacity slider and add a separate
+  tile/square opacity control so the user can fade the status-coloured tile
+  cells and see the basemap underneath; persisted like the other map settings.
+- **Implementation note (awaiting user verification):** added a second
+  "Tile opacity" slider (0–100%, default 75%) below "Basemap opacity" in the
+  map-pane toolbar. `MapView.set_tile_opacity()` scales the alpha of all
+  status fills (planned/ready/empty/overflow/failed/missing and verify
+  statuses) without touching the basemap, attribution, bounds outline or
+  grid lines. Persisted as `Settings.tile_opacity` (0..1, validated) with the
+  same debounced save as `basemap_opacity`. Offscreen widget tests cover the
+  slider, view alpha, and persistence; please check on screen (especially over
+  a light OSM basemap).
+
+### [ ] KI-25 — Step 4 Run: show the tile map on the Run step after completion + clearer wording
+- **Area:** `gui/pages/run_page.py`, `gui/main_window.py` map-pane wiring.
+- **Reported:** "In step 4, I finished the run but the map still didn't
+  appear. Is that supposed to happen? The wording implies that the tiles will
+  appear after the run is done and it's unclear whether it's in this step or
+  the other steps."
+- **Expected:** show the finished run's tile map on the Run step in the side
+  map pane as soon as the run completes, and make the before-run caption
+  explicit that the map appears here after the run finishes (it also stays
+  available on the Preview/logical next steps).
+- **Implementation note (awaiting user verification):** `RunPage` now owns a
+  `MapView` registered in the shared map pane as "Tile map after run".
+  `RunPage._sync_map()` clears the map and sets the caption "Tile map appears
+  here after the run finishes." before/during the run, and after completion
+  builds the dataset preview model from `state.last_run` (written/empty/
+  overflow/failed cells + source footprints) with a "Run complete — tile map
+  at zoom …" caption; cancelled/failed runs clear it. The map pane no longer
+  shows the old Run placeholder. Tests cover the before/after map states and
+  MainWindow view switching; please verify on screen.
+
+### [ ] KI-26 — Step 6 Verify report: "Open output folder" button
+- **Area:** `gui/pages/verify_page.py`.
+- **Reported:** "In step 6, can you add a button that just opens the folder
+  where the output is?"
+- **Expected:** a button on the Verify report page that opens the dataset
+  output folder (the folder with `bounds.txt` and the zoom tile folders) in the
+  system file manager; disabled when the folder does not exist yet.
+- **Implementation note (awaiting user verification):** added an "Open output
+  folder" button next to "Run verification again" (tooltip explains it opens
+  the dataset folder). It resolves the report dataset dir (or the current
+  verify job output dir), stays disabled until that folder exists, and opens
+  it with `QDesktopServices.openUrl(QUrl.fromLocalFile(...))`; if opening
+  fails a readable warning is shown. Offscreen test mocks the external open
+  call and checks the enabled/disabled behavior; please verify on screen.
 
 ## Notes for the polishing pass
 - Reproduce with Windows dark mode enabled AND disabled; keep

@@ -24,6 +24,7 @@ from heightpipe.core.errors import HeightPipeError
 from heightpipe.gui.formatting import dataset_has_tiles, summarize_run_result
 from heightpipe.gui.pages.base import WizardPage
 from heightpipe.gui.state import WizardState
+from heightpipe.gui.widgets.map_view import MapView
 from heightpipe.gui.widgets.wrapping import scroll_into_view
 from heightpipe.gui.workers import (
     TaskController,
@@ -35,6 +36,8 @@ from heightpipe.gui.workers import (
     stage_label,
 )
 from heightpipe.pipeline.planning import estimate_plan
+from heightpipe.pipeline.preview_stage import build_preview_model
+from heightpipe.pipeline.source_footprint import compute_source_footprints
 from heightpipe.util.humanize import format_bytes, format_duration
 
 
@@ -57,6 +60,8 @@ class RunPage(WizardPage):
         self.timer = QTimer(self)
         self.timer.setInterval(500)
         self.timer.timeout.connect(self._update_clock)
+        self.map_view = MapView()
+        self.map_view.set_empty_text("No tile map yet — complete the run to see the tile map.")
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(24, 16, 24, 16)
@@ -195,6 +200,7 @@ class RunPage(WizardPage):
         if prepared is None or self.state.source_dir is None:
             self.plan_label.setText("No prepared DEM — complete the previous steps first.")
             self._sync_buttons(running=self.controller.is_running)
+            self._sync_map()
             return
         fmt = self.state.settings.output_format
         zoom = self.state.zoom if self.state.zoom is not None else prepared.zoom
@@ -213,6 +219,35 @@ class RunPage(WizardPage):
         )
         self._sync_verify_mode()
         self._sync_buttons(running=self.controller.is_running)
+        self._sync_map()
+
+    def _sync_map(self) -> None:
+        """Show the completed run's tile map in the side pane (KI-25)."""
+        last = self.state.last_run
+        if last is None or getattr(last, "dry_run", False):
+            self.map_view.set_model(None)
+            self._set_map_caption("Tile map appears here after the run finishes.")
+            return
+        try:
+            fmt = (
+                last.tiling.format_name
+                if getattr(last, "tiling", None) is not None
+                else self.state.settings.output_format
+            )
+            model = build_preview_model(last.dataset_dir, last.plan, fmt)
+        except (HeightPipeError, OSError, ValueError) as exc:
+            self.map_view.set_model(None)
+            self._set_map_caption(f"Tile map unavailable: {exc}")
+            return
+        footprints = compute_source_footprints(self.state.inspection, fallback=last.plan.bounds)
+        self.map_view.set_model(model, footprints=footprints)
+        self._set_map_caption(
+            f"Run complete — tile map at zoom {model.zoom}: "
+            f"{model.counts.get('ready', 0)} tiles on disk, "
+            f"{model.counts.get('empty', 0)} empty skipped, "
+            f"{model.counts.get('overflow', 0)} overflow, "
+            f"{model.counts.get('failed', 0)} failed"
+        )
 
     def _sync_verify_mode(self) -> None:
         """Reflect state.settings.verify_mode in the combo and its inline explanation."""
@@ -292,6 +327,7 @@ class RunPage(WizardPage):
         self._last_tile_done = 0
         self._last_tile_total = 0
         self._last_stage = None
+        self._sync_map()
         self.status_label.setText("Starting…")
         self._log_gui(
             f"Starting run: {request.name} ({request.settings.output_format.upper()}, "
@@ -349,6 +385,7 @@ class RunPage(WizardPage):
             )
             self._log_gui("Run cancelled by user.")
             self._show_failures_from_summary(outcome.payload.get("summary"))
+            self._sync_map()
             self.changed.emit()
             return
         result = outcome.payload.get("result")
@@ -363,6 +400,7 @@ class RunPage(WizardPage):
             self._show_failures_from_summary(outcome.payload.get("summary"))
             QTimer.singleShot(0, lambda: scroll_into_view(self.result_group))
             QMessageBox.warning(self, "Run failed", outcome.error or "Unknown error")
+            self._sync_map()
             self.changed.emit()
             return
         summary = outcome.payload.get("summary", {})
@@ -388,6 +426,7 @@ class RunPage(WizardPage):
         self._show_failures_from_summary(summary)
         QTimer.singleShot(0, lambda: scroll_into_view(self.result_group))
         self._log_gui("Run complete.")
+        self._sync_map()
         self.changed.emit()
 
     def _show_failures_from_summary(self, summary: object) -> None:

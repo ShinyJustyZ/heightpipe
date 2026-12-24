@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import time
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -123,6 +124,10 @@ def test_main_window_map_pane_is_persistent_splitter_and_switches_views(qapp, tm
         assert win.map_pane.active_view() is win.zoom_page.map_view
         assert win.zoom_page.map_view.height() > 300
         assert win.zoom_page.map_view.maximumHeight() > 1000
+        win._go_to(3)  # noqa: SLF001 - Run step has its own post-run map view
+        qapp.processEvents()
+        assert win.map_pane.active_view() is win.run_page.map_view
+        assert win.map_pane.title_label.text() == "Tile map after run"
         win._go_to(4)  # noqa: SLF001
         qapp.processEvents()
         assert win.map_pane.active_view() is win.preview_page.map_view
@@ -154,6 +159,17 @@ def test_map_pane_toolbar_opacity_updates_views_and_emits(qapp):
     assert view.basemap_opacity == 1.0
     view.set_basemap_opacity(-1.0)
     assert view.basemap_opacity == 0.0
+    tile_events: list[int] = []
+    pane.tileOpacityChanged.connect(tile_events.append)
+    pane.set_tile_opacity(30)
+    assert pane.tile_opacity_label.text() == "30%"
+    assert view.tile_opacity == pytest.approx(0.3)
+    assert tile_events == []
+    pane.tile_opacity_slider.setValue(55)
+    assert tile_events == [55]
+    assert pane.tile_opacity_label.text() == "55%"
+    assert view.tile_opacity == pytest.approx(0.55)
+    assert view._cell_color("ready").alpha() == round(255 * 0.55)  # noqa: SLF001
     pane.close()
 
 
@@ -163,12 +179,15 @@ def test_main_window_persists_basemap_toggle_and_opacity(qapp, tmp_path, monkeyp
     try:
         win.map_pane.basemap_check.setChecked(True)
         win.map_pane.opacity_slider.setValue(30)
+        win.map_pane.tile_opacity_slider.setValue(45)
         assert win.state.settings.basemap_enabled is True
         assert win.state.settings.basemap_opacity == pytest.approx(0.3)
+        assert win.state.settings.tile_opacity == pytest.approx(0.45)
         win._save_settings()  # noqa: SLF001 - simulate debounce timer firing
         saved = settings_io.load(tmp_path / "cfg" / "settings.json")
         assert saved.basemap_enabled is True
         assert saved.basemap_opacity == pytest.approx(0.3)
+        assert saved.tile_opacity == pytest.approx(0.45)
     finally:
         win.close()
 
@@ -203,6 +222,73 @@ def test_verify_page_map_linked_to_table_rows_and_tiles(qapp):
         qapp.processEvents()
         assert page.filter_combo.currentData() == "all"
         assert page.map_view.selected() == (ok_row.x, ok_row.y)
+    finally:
+        page.close()
+
+
+def test_verify_page_open_output_folder_button(qapp, tmp_path, monkeypatch):
+    from PySide6.QtGui import QDesktopServices
+
+    state, report, _plan = _viewport(800, 700)
+    dataset_dir = tmp_path / "Demo"
+    dataset_dir.mkdir()
+    report = replace(report, dataset_dir=dataset_dir)
+    page = VerifyPage(state)
+    page.show()
+    qapp.processEvents()
+    opened: list[Path] = []
+    monkeypatch.setattr(
+        QDesktopServices,
+        "openUrl",
+        lambda url: (opened.append(Path(url.toLocalFile())), True)[1],
+    )
+    try:
+        page._show_report(report)  # noqa: SLF001
+        qapp.processEvents()
+        assert page.open_folder_button.isEnabled()
+        page.open_folder_button.click()
+        assert opened == [dataset_dir]
+        # Missing folder: button disabled and no external window is opened.
+        report_missing = replace(report, dataset_dir=tmp_path / "missing")
+        page._show_report(report_missing)  # noqa: SLF001
+        qapp.processEvents()
+        assert not page.open_folder_button.isEnabled()
+        assert opened == [dataset_dir]
+    finally:
+        page.close()
+
+
+def test_run_page_shows_tile_map_after_completion(qapp, tmp_path):
+    from heightpipe.gui.pages.run_page import RunPage
+
+    bounds = Bounds(11.8, 57.7, 12.0, 57.8)
+    plan = build_tile_plan(bounds, 14)
+    state = WizardState(settings=Settings(basemap_enabled=False))
+    state.name = "Demo"
+    state.source_dir = Path(".")
+    state.prepared = _prepared(bounds, 14)
+    state.zoom = 14
+    page = RunPage(state)
+    page.resize(800, 700)
+    page.show()
+    qapp.processEvents()
+    try:
+        page.refresh()
+        assert page.map_view._model is None  # noqa: SLF001
+        assert "after the run finishes" in page.map_caption()
+        state.last_run = SimpleNamespace(
+            ok=True,
+            dry_run=False,
+            plan=plan,
+            dataset_dir=tmp_path / "Demo",
+            tiling=SimpleNamespace(format_name="png"),
+            verify_mode="skip",
+        )
+        page.refresh()
+        qapp.processEvents()
+        assert page.map_view._model is not None  # noqa: SLF001
+        assert page.map_caption().startswith("Run complete")
+        assert page.map_view._model.plan.zoom == 14  # noqa: SLF001
     finally:
         page.close()
 

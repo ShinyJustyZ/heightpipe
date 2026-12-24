@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
+from pathlib import Path
+
+from PySide6.QtCore import Qt, QUrl
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QApplication,
     QComboBox,
@@ -85,6 +88,12 @@ class VerifyPage(WizardPage):
         self.run_button = QPushButton("Run verification again")
         self.run_button.setObjectName("primaryButton")
         self.run_button.clicked.connect(self._run_verify)
+        self.open_folder_button = QPushButton("Open output folder")
+        self.open_folder_button.setToolTip(
+            "Open the dataset output folder (bounds.txt + tile zoom folders) in the system "
+            "file manager."
+        )
+        self.open_folder_button.clicked.connect(self._open_output_folder)
         self.verify_progress = QProgressBar()
         self.verify_progress.setRange(0, 100)
         self.verify_progress.setValue(0)
@@ -95,6 +104,7 @@ class VerifyPage(WizardPage):
         self.status_label.setObjectName("statusLabel")
         self.status_label.setWordWrap(True)
         controls.addWidget(self.run_button)
+        controls.addWidget(self.open_folder_button)
         controls.addWidget(self.verify_progress)
         controls.addWidget(self.status_label, 1)
         layout.addLayout(controls)
@@ -228,6 +238,7 @@ class VerifyPage(WizardPage):
             self.status_label.setText(
                 "Ready to verify." if job else "No prepared dataset to verify yet."
             )
+            self._sync_buttons(busy=self.controller.is_running)
             relayout(self)
             return
         self._show_report(report)
@@ -377,10 +388,32 @@ class VerifyPage(WizardPage):
             clipboard.setText(text)
             self.status_label.setText("Copied bounds.txt to the clipboard.")
 
+    def _output_folder(self) -> Path | None:
+        if self._report is not None:
+            return Path(self._report.dataset_dir)
+        job = self._current_job()
+        return Path(job.dataset_dir) if job is not None else None
+
+    def _open_output_folder(self) -> None:
+        folder = self._output_folder()
+        if folder is None or not folder.is_dir():
+            QMessageBox.warning(
+                self,
+                "Open output folder",
+                "The output folder does not exist yet. Run the pipeline first.",
+            )
+            return
+        if not QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder))):
+            QMessageBox.warning(
+                self, "Open output folder", f"Could not open the output folder:\n{folder}"
+            )
+
     # ------------------------------------------------------------------ verify job
     def _sync_buttons(self, *, busy: bool) -> None:
         job = self._current_job()
         self.run_button.setEnabled(not busy and job is not None)
+        folder = self._output_folder()
+        self.open_folder_button.setEnabled(folder is not None and folder.is_dir())
         self.verify_progress.setVisible(busy)
         self.filter_combo.setEnabled(not busy)
 

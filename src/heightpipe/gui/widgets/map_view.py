@@ -8,6 +8,7 @@ from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import QWidget
 
+from heightpipe.config.defaults import DEFAULT_TILE_OPACITY
 from heightpipe.gui import basemap
 from heightpipe.gui.widgets.footprint_view import FOOTPRINT_COLORS, FootprintView
 from heightpipe.gui.widgets.map_canvas import MapCanvas
@@ -36,7 +37,6 @@ STATUS_COLORS = {
     "skipped_empty": QColor("#475569"),
 }
 PLANNED_COLOR = QColor("#1b5f97")
-CELL_ALPHA = 190
 MAP_HINT = "Wheel zoom · drag pan · click selects · R reset"
 _GRID_PEN = QPen(QColor(11, 18, 32, 220), 1.0)
 _STATUS_PRIORITY = {
@@ -66,6 +66,8 @@ class MapView(MapCanvas):
         self._by_tile: dict[tuple[int, int], object] = {}
         self._footprints: tuple[SourceFootprint, ...] = ()
         self._planned = False
+        self._tile_opacity = float(DEFAULT_TILE_OPACITY)
+        self._empty_text = "No tile map yet — prepare the DEM, then adjust the plan."
 
     # ------------------------------------------------------------------ content
     def set_model(
@@ -104,6 +106,11 @@ class MapView(MapCanvas):
         self._footprints = tuple(footprints)
         self.update()
 
+    def set_empty_text(self, text: str) -> None:
+        """Message shown (word-wrapped) while the map has no model."""
+        self._empty_text = str(text)
+        self.update()
+
     def set_selected(self, selected: tuple[int, int] | None) -> None:
         """Highlight one tile cell."""
         if selected == self._selected:
@@ -114,6 +121,15 @@ class MapView(MapCanvas):
     def selected(self) -> tuple[int, int] | None:
         """Currently highlighted tile cell, if any."""
         return self._selected
+
+    def set_tile_opacity(self, opacity: float) -> None:
+        """Set the tile-status fill opacity in [0, 1] (basemap shows through when lowered)."""
+        self._tile_opacity = max(0.0, min(1.0, float(opacity)))
+        self.update()
+
+    @property
+    def tile_opacity(self) -> float:
+        return self._tile_opacity
 
     def ensure_tile_visible(self, x: int, y: int) -> None:
         """Centre the view on a tile when it is outside the current viewport."""
@@ -190,11 +206,9 @@ class MapView(MapCanvas):
     # ------------------------------------------------------------------ painting
     def paint_empty(self, painter: QPainter) -> None:
         painter.setPen(QColor("#cbd5e1"))
-        painter.drawText(
-            self.rect(),
-            Qt.AlignmentFlag.AlignCenter,
-            "No tile map yet — prepare the DEM, then adjust the plan.",
-        )
+        flags = Qt.AlignmentFlag.AlignCenter.value | Qt.TextFlag.TextWordWrap.value
+        rect = QRectF(self.rect()).adjusted(16.0, 16.0, -16.0, -16.0)
+        painter.drawText(rect, flags, self._empty_text)
 
     def paint_overlay(self, painter: QPainter) -> None:
         model = self._model
@@ -225,7 +239,7 @@ class MapView(MapCanvas):
         if self._planned and status == STATUS_MISSING:
             color = PLANNED_COLOR
         fill = QColor(color)
-        fill.setAlpha(CELL_ALPHA)
+        fill.setAlpha(max(0, min(255, int(round(255.0 * self._tile_opacity)))))
         return fill
 
     def _visible_cell_bounds(

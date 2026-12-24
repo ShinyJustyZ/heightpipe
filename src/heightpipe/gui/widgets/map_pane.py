@@ -21,6 +21,7 @@ class MapPane(QFrame):
 
     basemapToggled = Signal(bool)
     opacityChanged = Signal(int)
+    tileOpacityChanged = Signal(int)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -82,6 +83,29 @@ class MapPane(QFrame):
         opacity_row.addWidget(self.opacity_slider, 1)
         opacity_row.addWidget(self.opacity_label)
         layout.addLayout(opacity_row)
+
+        tile_row = QHBoxLayout()
+        tile_title = QLabel("Tile opacity:")
+        tile_title.setObjectName("hintLabel")
+        self.tile_opacity_slider = QSlider(Qt.Orientation.Horizontal)
+        self.tile_opacity_slider.setRange(0, 100)
+        self.tile_opacity_slider.setValue(75)
+        self.tile_opacity_slider.setToolTip(
+            "Opacity of the tile-status squares (75% default). Lower it to see the basemap "
+            "through the tile grid; the grid outline stays visible."
+        )
+        self.tile_opacity_slider.setMinimumWidth(90)
+        self.tile_opacity_slider.valueChanged.connect(self._on_tile_opacity_changed)
+        self.tile_opacity_label = QLabel("75%")
+        self.tile_opacity_label.setObjectName("hintLabel")
+        self.tile_opacity_label.setMinimumWidth(34)
+        self.tile_opacity_label.setAlignment(
+            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+        )
+        tile_row.addWidget(tile_title)
+        tile_row.addWidget(self.tile_opacity_slider, 1)
+        tile_row.addWidget(self.tile_opacity_label)
+        layout.addLayout(tile_row)
 
         self.caption_label = QLabel("")
         self.caption_label.setObjectName("hintLabel")
@@ -165,6 +189,25 @@ class MapPane(QFrame):
         self.opacity_label.setText(f"{int(percent)}%")
         for view in self._views.values():
             set_opacity = getattr(view, "set_basemap_opacity", None)
+            if callable(set_opacity):
+                set_opacity(float(percent) / 100.0)
+
+    def _on_tile_opacity_changed(self, value: int) -> None:
+        self._apply_tile_opacity(int(value))
+        self.tileOpacityChanged.emit(int(value))
+
+    def set_tile_opacity(self, value: int) -> None:
+        """Programmatically set the tile opacity slider (0..100) without emitting."""
+        percent = max(0, min(100, int(round(value))))
+        self.tile_opacity_slider.blockSignals(True)
+        self.tile_opacity_slider.setValue(percent)
+        self.tile_opacity_slider.blockSignals(False)
+        self._apply_tile_opacity(percent)
+
+    def _apply_tile_opacity(self, percent: int) -> None:
+        self.tile_opacity_label.setText(f"{int(percent)}%")
+        for view in self._views.values():
+            set_opacity = getattr(view, "set_tile_opacity", None)
             if callable(set_opacity):
                 set_opacity(float(percent) / 100.0)
 
