@@ -1,4 +1,4 @@
-# GUI manual smoke checklist (Stage 5)
+# GUI manual smoke checklist (Stages 5–7)
 
 Launch the desktop app from the repo root (PowerShell):
 
@@ -136,7 +136,86 @@ verification) are intentionally deferred to the polishing stage and tracked in
       new default format; Cancel discards changes.
 - [ ] Invalid values are refused with a readable dialog (never a crash).
 
-## 6. General
+## 6. Preview & map (Stage 6 — please review)
+
+- [ ] After a successful run, **Next →** opens **Preview & map** (Step 6 of 6
+      for raster input / Step 6 of 7 for LiDAR input). The dataset map shows
+      the planned tile grid; the gold rectangle marks the dataset bounds.
+- [ ] Tile map colours: blue = written tiles, grey = skipped empty tiles,
+      red = overflow rejections, orange = failed, yellow = missing; the legend
+      is described in the intro/selected-tile line.
+- [ ] Clicking a blue tile loads its preview (PNG and QET1 both work): terrain
+      colours + hillshade, magenta NoData pixels when **Highlight NoData** is
+      checked, and a stats line with format/zoom/size/elevation range/NoData %
+      (QET1 shows scale + quantization limit).
+- [ ] Mouse wheel zooms, right/middle-drag pans, **Reset zoom/pan (R)** fits the
+      image again; the preview stays sharp.
+- [ ] Left-drag on a tile draws a cyan/yellow profile line; the cross-section
+      chart and line length/elevation range/NoData % update. Drag across a
+      NoData region to confirm the chart breaks the line.
+- [ ] For a QET1 overflow run (e.g. elevations above ±8191.75 m at scale 4),
+      **Next →** still opens Preview: red cell(s) are visible, clicking one
+      shows “overflow (rejected)”, the reason, and **Elevation range:
+      min..max m** in the map info and preview message; no misleading image is
+      shown.
+- [ ] Check look & feel at 1000×900 and resized smaller: map, controls, tile
+      view, stats and profile chart are readable; page scrolls vertically when
+      needed.
+- [ ] **Please try it and tell me what you'd change — layout, wording, colours,
+      interaction, anything confusing.**
+
+## 7. Verify report & LiDAR tuning (Stage 7 — please review)
+
+### Verify report
+
+- [ ] After Run, **Next →** opens **Verify report** with a summary line
+      (OK/FAILED, dataset path, format/zoom, expected/actual tiles, skipped
+      empty, missing/corrupt/unexpected, bounds, NoData %, elevation range,
+      source max error, QET1 max error/limit if applicable, issues).
+- [ ] **Bounds (EPSG:4326 — bounds.txt)** shows the single-line bounds and
+      **Copy bounds** copies it to the clipboard (status line confirms).
+- [ ] **Per-tile error browser** lists tile records with status, source max
+      error (m), QET1 grid error (m), NoData %, elevation range and details;
+      selecting a row shows its full path/reason below.
+- [ ] The **Show** filter switches between All tile records, Issues only,
+      Corrupt tiles, Missing tiles, Skipped empty tiles and Source error >
+      0.01 m; the count label updates. Issues-only is preselected when a
+      report has issues.
+- [ ] **Run verification again** re-verifies in the background (UI stays
+      responsive; status/progress updates); corrupt/missing cases are
+      readable and do not crash.
+
+### LiDAR tuning (only when the source contains `.las`/`.laz`)
+
+- [ ] Pure raster inputs skip the LiDAR step automatically (step count 6,
+      Zoom is step 3). LiDAR inputs show **3 · LiDAR tuning** (7 steps total).
+- [ ] The classification histogram lists every code with ASPRS name, point
+      count and share. Ticking rows updates **Selected classes**, and typing
+      `2`, `2,5` or `1-2` updates the checkboxes.
+- [ ] **Filter engine** switches between `laspy` (class picker enabled) and
+      CloudCompare QCSF / PDAL CSF (scene, cloth resolution, threshold
+      enabled). With external tools missing, Run on sample shows a readable
+      error and still shows the before hillshade.
+- [ ] **Sample area selector** lists the LiDAR file(s), sample size, named
+      center/corner presets (clamped inside the file bounds) and a Custom
+      center X/Y option.
+- [ ] **Run on sample** runs in the background (progress/cancel) and shows
+      **Before — all points** and **After — selected ground filter**
+      hillshades side by side, a shared profile chart plus a summary
+      (sample points, before/after point counts and elevation ranges).
+- [ ] Dragging left-to-right on either hillshade redraws both profiles;
+      before/after max elevations and outlier reduction are shown (for a
+      classified test cloud with vegetation outliers the after hillshade is
+      visibly smoother/lower).
+- [ ] **Accept filter settings** is enabled only after a successful filter
+      run; clicking it saves the parameters to settings.json
+      (`lidar_config`), shows “Accepted and saved…”, and subsequent Inspect/
+      Run steps use the accepted engine/classes/CSF parameters. Reopening the
+      app loads them on the LiDAR page.
+- [ ] **Please try it and tell me what you'd change — layout, wording, filter
+      order, defaults, messages, anything confusing.**
+
+## 8. General
 
 - [ ] File → Choose source folder… jumps to step 1; Help → About shows the
       version/output contract note; closing while a task runs asks before
@@ -161,6 +240,19 @@ verification) are intentionally deferred to the polishing stage and tracked in
   `QT_QPA_FONTDIR=C:\Windows\Fonts` and inspecting the images; all pages fit
   with no horizontal clipping and primary/secondary button colors render
   correctly.
-- **Still to verify interactively by the user:** actual on-screen look & feel,
-  mouse hover behavior in menus, interactive cancel during a long real-data
-  run, and QET1-disabled UI with `zstandard` uninstalled in a real dialog.
+- **Stages 6–7 automated pre-checks:** unit tests cover hillshade/colormap,
+  PNG/QET1 preview decode/stat consistency, profile interpolation/NoData gaps,
+  preview map model statuses/overflow min/max, verify per-tile records +
+  browser filters/summary, tuning job API with a fake external backend,
+  params serialization (`TuningJobRequest`, `Settings.lidar_config`) and
+  Qt-free controller logic. Offscreen smoke drove the real widgets end-to-end:
+  raster PNG (inspect → prepare → run → map/tile/profile → verify/copy),
+  classified LAS (inspect → prepare → LiDAR histogram/sample before/after →
+  Accept saved config → run → preview → verify) and QET1 overflow (failed run
+  exposes red overflow cell + min/max in preview). Screenshots at 1000×900
+  were inspected for the new pages.
+- **Still to verify interactively by the user:** actual on-screen look & feel
+  for Stages 5–7, mouse hover behavior in menus, interactive zoom/pan drawing,
+  interactive cancel during a long real-data run, QET1-disabled UI with
+  `zstandard` uninstalled, and a live CloudCompare/PDAL CSF tuning run (tools
+  are not installed on this machine).

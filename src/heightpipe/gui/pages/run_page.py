@@ -161,7 +161,7 @@ class RunPage(WizardPage):
 
     def on_enter(self) -> None:
         super().on_enter()
-        if not self.controller.is_running:
+        if not self.controller.is_running and self.state.last_run is None:
             self.status_label.setText("Ready to run.")
             self.progress_bar.setValue(self._percent)
             self.elapsed_label.setText("Elapsed: 0.0s")
@@ -192,6 +192,9 @@ class RunPage(WizardPage):
         self._percent = 0
         self.failures_view.clear()
         self.result_group.setVisible(False)
+        self.state.last_run = None
+        self.state.verify_report = None
+        self.state.preview_tile = None
         self._started_at = time.monotonic()
         self._tile_started_at = None
         self._last_tile_done = 0
@@ -252,6 +255,10 @@ class RunPage(WizardPage):
             self._show_failures_from_summary(outcome.payload.get("summary"))
             self.changed.emit()
             return
+        result = outcome.payload.get("result")
+        if result is not None:
+            self.state.last_run = result
+            self.state.verify_report = result.verify
         if not outcome.ok:
             self.status_label.setText("Run failed.")
             self._log_gui(f"Run failed: {outcome.error}")
@@ -262,11 +269,13 @@ class RunPage(WizardPage):
             QMessageBox.warning(self, "Run failed", outcome.error or "Unknown error")
             self.changed.emit()
             return
-        result = outcome.payload.get("result")
         summary = outcome.payload.get("summary", {})
         self.progress_bar.setValue(100)
         self._percent = 100
-        self.status_label.setText("Run complete — verify OK.")
+        verify_ok = result is not None and result.verify is not None and result.verify.ok
+        self.status_label.setText(
+            "Run complete — verify OK." if verify_ok else "Run complete — review the result."
+        )
         if result is not None:
             text = summarize_run_result(result, self.state.settings.output_format)
         else:
@@ -301,6 +310,13 @@ class RunPage(WizardPage):
     def validate(self) -> str | None:
         if self.state.prepared is None:
             return "Prepare a DEM first."
+        if self.state.last_run is None:
+            return (
+                "Click Start to tile the dataset first — Preview & map and Verify report "
+                "open after a run."
+            )
+        if self.state.last_run.dry_run:
+            return "The last run was a dry run; start a real run before previewing or verifying."
         return None
 
     def shutdown(self) -> None:

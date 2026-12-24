@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import os
-from dataclasses import asdict, dataclass, fields
+from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 from typing import Any
 
@@ -28,6 +28,7 @@ class Settings:
     resampling: str = defaults.DEFAULT_RESAMPLING
     workers: int | None = None
     resolution: int = defaults.DEFAULT_RESOLUTION
+    lidar_config: dict[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         self.validate()
@@ -66,6 +67,10 @@ class Settings:
             or self.resolution < 1
         ):
             raise ConfigError(f"resolution must be a positive integer, got {self.resolution!r}")
+        if not isinstance(self.lidar_config, dict):
+            raise ConfigError(
+                f"lidar_config must be a JSON object, got {type(self.lidar_config).__name__}"
+            )
 
     def to_dict(self) -> dict[str, Any]:
         """Return a plain dict suitable for JSON serialization."""

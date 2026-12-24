@@ -6,15 +6,21 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-import numpy as np
-
 from heightpipe.config.settings import Settings
 from heightpipe.core.errors import HeightPipeError
 from heightpipe.core.paths import bounds_path, zoom_dir
 from heightpipe.formats.base import TileFormat
-from heightpipe.formats.qet1 import read_header
 from heightpipe.formats.registry import get_format
 from heightpipe.pipeline.bounds_out import bounds_match, parse_bounds_txt
+from heightpipe.pipeline.verify_tiles import (
+    STATUS_OK,
+    STATUS_SKIPPED_EMPTY,
+    TileVerifyResult,
+    inspect_tile,
+    missing_result,
+    tile_coords,
+    unexpected_result,
+)
 from heightpipe.tiling.plan import TilePlan
 from heightpipe.tiling.sampler import TileSampler
 from heightpipe.tiling.state import load_state, state_path
@@ -46,6 +52,7 @@ class VerifyReport:
     source_max_error: float | None = None
     qet1_max_error: float | None = None
     qet1_error_limit: float | None = None
+    tiles: list[TileVerifyResult] = field(default_factory=list)
     issues: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
@@ -70,6 +77,7 @@ class VerifyReport:
             "source_max_error": self.source_max_error,
             "qet1_max_error": self.qet1_max_error,
             "qet1_error_limit": self.qet1_error_limit,
+            "tiles": [tile.to_dict() for tile in self.tiles],
             "issues": list(self.issues),
         }
 
@@ -91,74 +99,6 @@ def _check_bounds(report: VerifyReport, expected_bounds: Any, dataset_dir: Path)
         report.issues.append(f"bounds.txt does not match expected bounds: {report.bounds_text}")
 
 
-def _decode_tile(
-    tile: Path,
-    rel: str,
-    fmt: TileFormat,
-    settings: Settings,
-    sampler: TileSampler | None,
-    report: VerifyReport,
-    max_error_box: list[float],
-) -> None:
-    if report.format_name == "qet1":
-        try:
-            header = read_header(tile)
-        except (HeightPipeError, OSError, ValueError) as exc:
-            report.corrupt.append({"path": rel, "reason": str(exc)})
-            return
-        if header.scale != settings.qet1_scale:
-            report.corrupt.append(
-                {
-                    "path": rel,
-                    "reason": f"QET1 scale {header.scale} != expected {settings.qet1_scale}",
-                }
-            )
-            return
-    try:
-        elev, mask = fmt.decode(tile)
-    except (HeightPipeError, OSError, ValueError) as exc:
-        report.corrupt.append({"path": rel, "reason": str(exc)})
-        return
-    expected_shape = (settings.resolution, settings.resolution)
-    if elev.shape != expected_shape or mask.shape != expected_shape:
-        report.corrupt.append({"path": rel, "reason": f"unexpected shape {elev.shape}"})
-        return
-    report.total_pixels += int(mask.size)
-    report.nodata_pixels += int(mask.sum())
-    valid = ~mask & np.isfinite(elev)
-    if np.any(valid):
-        values = elev[valid]
-        low, high = float(values.min()), float(values.max())
-        report.min_elevation = (
-            low if report.min_elevation is None else min(report.min_elevation, low)
-        )
-        report.max_elevation = (
-            high if report.max_elevation is None else max(report.max_elevation, high)
-        )
-    if report.format_name == "qet1" and np.any(valid):
-        scale = float(settings.qet1_scale)
-        grid_err = float(np.max(np.abs(elev[valid] * scale - np.rint(elev[valid] * scale))) / scale)
-        report.qet1_max_error = (
-            grid_err if report.qet1_max_error is None else max(report.qet1_max_error, grid_err)
-        )
-    if sampler is not None and np.any(valid):
-        parts = Path(rel).with_suffix("").parts
-        try:
-            x, y = int(parts[-2]), int(parts[-1])
-            sample = sampler.read_tile(report.zoom, x, y)
-        except (HeightPipeError, ValueError, IndexError):
-            return
-        both = valid & ~sample.nodata & np.isfinite(sample.elev)
-        if np.any(both):
-            err = float(np.max(np.abs(elev[both] - sample.elev[both])))
-            max_error_box[0] = max(max_error_box[0], err)
-
-
-def _tile_xy(rel: str) -> tuple[int, int]:
-    parts = Path(rel).with_suffix("").parts
-    return int(parts[-2]), int(parts[-1])
-
-
 def _split_missing(
     candidates: list[str],
     zoom: int,
@@ -172,26 +112,101 @@ def _split_missing(
     remaining: list[str] = []
     skipped = 0
     for rel in candidates:
-        try:
-            x, y = _tile_xy(rel)
-        except (ValueError, IndexError):
+        x, y = tile_coords(rel)
+        if x is None or y is None:
             remaining.append(rel)
+            report.tiles.append(missing_result(rel, reason="malformed tile path"))
             continue
+        is_empty = False
         if sampler is not None:
             try:
                 sample = sampler.read_tile(zoom, x, y)
+                is_empty = sample.is_empty
             except (HeightPipeError, ValueError):
-                remaining.append(rel)
-                continue
-            if sample.is_empty:
-                skipped += 1
-                continue
+                is_empty = False
         elif f"{x}/{y}" in known_empty:
+            is_empty = True
+        if is_empty:
             skipped += 1
-            continue
-        remaining.append(rel)
+            report.tiles.append(
+                missing_result(rel, STATUS_SKIPPED_EMPTY, "all-NoData tile skipped by design")
+            )
+        else:
+            remaining.append(rel)
+            report.tiles.append(missing_result(rel, reason="expected tile is missing"))
     report.skipped_empty = skipped
     report.missing = remaining
+
+
+def _aggregate(report: VerifyReport, result: TileVerifyResult) -> None:
+    """Fold one decoded tile result into the report-level totals."""
+    if result.status != STATUS_OK:
+        report.corrupt.append({"path": result.rel, "reason": result.reason})
+        return
+    report.total_pixels += result.total_pixels
+    report.nodata_pixels += result.nodata_pixels
+    if result.min_elevation is not None:
+        report.min_elevation = (
+            result.min_elevation
+            if report.min_elevation is None
+            else min(report.min_elevation, result.min_elevation)
+        )
+    if result.max_elevation is not None:
+        report.max_elevation = (
+            result.max_elevation
+            if report.max_elevation is None
+            else max(report.max_elevation, result.max_elevation)
+        )
+    if report.format_name == "qet1" and result.qet1_grid_error is not None:
+        report.qet1_max_error = (
+            result.qet1_grid_error
+            if report.qet1_max_error is None
+            else max(report.qet1_max_error, result.qet1_grid_error)
+        )
+
+
+def _check_tiles(
+    report: VerifyReport,
+    expected: dict[str, tuple[int, int]],
+    actual: dict[str, Path],
+    fmt: TileFormat,
+    settings: Settings,
+    sampler: TileSampler | None,
+) -> None:
+    max_error = 0.0
+    decoded_any = False
+    candidates = sorted(set(expected) - set(actual))
+    _split_missing(candidates, report.zoom, report.dataset_dir, sampler, report)
+    if report.missing:
+        report.issues.append(f"{len(report.missing)} expected tile(s) are missing")
+    for rel in sorted(actual):
+        if rel not in expected:
+            continue
+        result = inspect_tile(actual[rel], rel, fmt, settings, sampler)
+        report.tiles.append(result)
+        if result.status == STATUS_OK:
+            decoded_any = True
+            if result.source_max_error is not None:
+                max_error = max(max_error, result.source_max_error)
+        _aggregate(report, result)
+    if report.total_pixels:
+        report.nodata_fraction = report.nodata_pixels / report.total_pixels
+    if report.corrupt:
+        report.issues.append(f"{len(report.corrupt)} corrupt tile(s) failed decode")
+    if sampler is not None:
+        report.source_max_error = max_error if decoded_any else None
+        if report.format_name == "qet1":
+            report.qet1_max_error = report.source_max_error
+        limit = report.qet1_error_limit
+        if (
+            report.source_max_error is not None
+            and limit is not None
+            and report.source_max_error > limit + TOLERANCE_MARGIN
+        ):
+            report.issues.append(
+                f"QET1 source round-trip max error {report.source_max_error:.6f} m exceeds "
+                f"limit {limit:.4f} m"
+            )
 
 
 def verify_dataset(
@@ -226,6 +241,9 @@ def verify_dataset(
     if not root.is_dir():
         report.issues.append(f"zoom folder is missing: {root}")
         report.missing = sorted(expected)
+        report.tiles = [
+            missing_result(rel, reason="zoom folder is missing") for rel in report.missing
+        ]
         report.ok = False
         return report
     other_ext = ".qet1" if fmt.ext == ".png" else ".png"
@@ -238,38 +256,14 @@ def verify_dataset(
     report.unexpected = sorted(set(actual) - set(expected))
     if report.unexpected:
         report.issues.append(f"{len(report.unexpected)} unexpected tile(s) found")
+        report.tiles.extend(unexpected_result(rel) for rel in report.unexpected)
     sampler: TileSampler | None = None
-    max_error_box = [0.0]
-    ordered: list[str] = []
     if source_path is not None:
         sampler = TileSampler(source_path, settings)
     try:
-        candidates = sorted(set(expected) - set(actual))
-        _split_missing(candidates, zoom, ds, sampler, report)
-        if report.missing:
-            report.issues.append(f"{len(report.missing)} expected tile(s) are missing")
-        ordered = [rel for rel in sorted(actual) if rel in expected]
-        for rel in ordered:
-            _decode_tile(actual[rel], rel, fmt, settings, sampler, report, max_error_box)
+        _check_tiles(report, expected, actual, fmt, settings, sampler)
     finally:
         if sampler is not None:
             sampler.close()
-    if report.total_pixels:
-        report.nodata_fraction = report.nodata_pixels / report.total_pixels
-    if report.corrupt:
-        report.issues.append(f"{len(report.corrupt)} corrupt tile(s) failed decode")
-    if source_path is not None:
-        report.source_max_error = max_error_box[0] if ordered else None
-        if report.format_name == "qet1":
-            report.qet1_max_error = report.source_max_error
-        if (
-            report.source_max_error is not None
-            and report.qet1_error_limit is not None
-            and report.source_max_error > report.qet1_error_limit + TOLERANCE_MARGIN
-        ):
-            report.issues.append(
-                f"QET1 source round-trip max error {report.source_max_error:.6f} m exceeds "
-                f"limit {report.qet1_error_limit:.4f} m"
-            )
     report.ok = not report.issues
     return report

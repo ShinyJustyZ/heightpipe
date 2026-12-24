@@ -27,6 +27,7 @@ STAGE_LABELS = {
     "tile": "Tiling",
     "run": "Run",
     "tuning": "Tuning",
+    "verify": "Verify",
 }
 
 try:  # PySide6 is optional for non-GUI tests of the pure payload helpers

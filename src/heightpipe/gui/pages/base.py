@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Signal
-from PySide6.QtWidgets import QWidget
+from PySide6.QtWidgets import QLabel, QWidget
 
 from heightpipe.gui.state import WizardState
 
@@ -17,6 +17,12 @@ class WizardPage(QWidget):
     def __init__(self, state: WizardState, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.state = state
+
+    def set_step_heading(self, text: str) -> None:
+        """Update the page's visible title (step numbers change when LiDAR is skipped)."""
+        label = self.findChild(QLabel, "pageTitle")
+        if label is not None:
+            label.setText(text)
 
     def refresh(self) -> None:
         """Reload widgets from the shared wizard state."""

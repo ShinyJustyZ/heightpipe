@@ -212,6 +212,11 @@ UI stays responsive; cancel stops workers; errors are readable dialogs;
 
 ## Stage 6 — Preview & maps
 
+> **Status (built, awaiting user review):** preview core, map/tile widgets and
+> preview page are implemented and pass automated/offscreen checks; boxes stay
+> unchecked until the user reviews the preview/map views and feedback is
+> addressed (see `docs/gui-smoke.md`).
+
 **Files:** `preview/hillshade.py`, `preview/colormap.py`, `preview/tiles.py`,
 `preview/profile.py`, `gui/widgets/tile_view.py`, `gui/widgets/map_view.py`,
 `gui/pages/preview_page.py`.
@@ -236,6 +241,10 @@ profile interpolation.
 ---
 
 ## Stage 7 — GUI verify & LiDAR tuning panel
+
+> **Status (built, awaiting user review):** verify report/browser, LiDAR tuning
+> stage (auto-skipped for raster-only inputs), controllers and offscreen checks
+> are implemented; boxes stay unchecked until user review/sign-off.
 
 **Files:** `gui/pages/verify_page.py`, `gui/pages/lidar_page.py`,
 `gui/controllers/` (testable controller functions).

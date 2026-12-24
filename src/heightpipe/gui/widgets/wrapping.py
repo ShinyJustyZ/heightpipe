@@ -18,6 +18,19 @@ def apply_wrapping_label_policy(root: QWidget) -> None:
             label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
 
 
+def relayout(widget: QWidget) -> None:
+    """Force wrapped multi-line labels inside `widget` to claim their new height."""
+    for target in (widget, *widget.findChildren(QWidget)):
+        target.updateGeometry()
+        layout = target.layout()
+        if layout is not None:
+            layout.activate()
+    parent = widget.parentWidget()
+    if parent is not None and parent.layout() is not None:
+        parent.updateGeometry()
+        parent.layout().activate()
+
+
 def scroll_into_view(widget: QWidget, margin: int = 16) -> None:
     """Scroll the surrounding QScrollArea (if any) so widget is visible."""
     parent = widget.parentWidget()

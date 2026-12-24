@@ -2,17 +2,20 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
+from typing import Any
 
+from heightpipe.config import defaults
 from heightpipe.config.settings import Settings
 from heightpipe.core.paths import dataset_dir, validate_dataset_name
 from heightpipe.gui.workers import PrepareRequest, RunRequest
 from heightpipe.lidar.classification import parse_class_selection
-from heightpipe.lidar.options import LidarOptions, RasterizeParams
+from heightpipe.lidar.options import CsfParams, LidarOptions, RasterizeParams
 from heightpipe.pipeline.inspect_stage import InputInspection
-from heightpipe.pipeline.orchestrator import default_work_dir
+from heightpipe.pipeline.orchestrator import RunResult, default_work_dir
 from heightpipe.pipeline.prepare_stage import PrepareResult
+from heightpipe.pipeline.verify_stage import VerifyReport
 
 
 @dataclass
@@ -32,8 +35,18 @@ class WizardState:
     lidar_grid_step: float = 1.0
     lidar_cell_stat: str = "min"
     lidar_fill: str = "nodata"
+    lidar_csf_scene: str = defaults.DEFAULT_CSF_SCENE
+    lidar_csf_cloth_resolution: float = defaults.DEFAULT_CSF_CLOTH_RESOLUTION
+    lidar_csf_class_threshold: float = defaults.DEFAULT_CSF_CLASS_THRESHOLD
     zoom: int | None = None
     prepared: PrepareResult | None = None
+    last_run: RunResult | None = None
+    verify_report: VerifyReport | None = None
+    preview_tile: tuple[int, int] | None = None
+
+    def __post_init__(self) -> None:
+        if self.settings.lidar_config:
+            self.apply_lidar_config(self.settings.lidar_config)
 
     def has_lidar(self) -> bool:
         """True when the inspected source contains LAS/LAZ files."""
@@ -49,7 +62,46 @@ class WizardState:
             cell_stat=self.lidar_cell_stat,
             empty_fill=self.lidar_fill,
         )
-        return LidarOptions(selection=selection, raster=raster, engine=self.lidar_engine)
+        csf = CsfParams(
+            scene=self.lidar_csf_scene,
+            cloth_resolution=self.lidar_csf_cloth_resolution,
+            class_threshold=self.lidar_csf_class_threshold,
+        )
+        return LidarOptions(selection=selection, raster=raster, engine=self.lidar_engine, csf=csf)
+
+    def lidar_config_dict(self) -> dict[str, Any]:
+        """Persistable LiDAR tuning/filter parameters (no source paths or secrets)."""
+        return {
+            "engine": self.lidar_engine,
+            "selection_text": self.lidar_selection_text,
+            "scene": self.lidar_csf_scene,
+            "cloth_resolution": float(self.lidar_csf_cloth_resolution),
+            "class_threshold": float(self.lidar_csf_class_threshold),
+            "grid_step": float(self.lidar_grid_step),
+            "cell_stat": self.lidar_cell_stat,
+            "empty_fill": self.lidar_fill,
+        }
+
+    def apply_lidar_config(self, config: dict[str, Any]) -> None:
+        """Apply saved LiDAR parameters to the wizard fields (ignoring unknown keys)."""
+        self.lidar_engine = str(config.get("engine", self.lidar_engine))
+        self.lidar_selection_text = str(config.get("selection_text", self.lidar_selection_text))
+        self.lidar_csf_scene = str(config.get("scene", self.lidar_csf_scene))
+        self.lidar_csf_cloth_resolution = float(
+            config.get("cloth_resolution", self.lidar_csf_cloth_resolution)
+        )
+        self.lidar_csf_class_threshold = float(
+            config.get("class_threshold", self.lidar_csf_class_threshold)
+        )
+        self.lidar_grid_step = float(config.get("grid_step", self.lidar_grid_step))
+        self.lidar_cell_stat = str(config.get("cell_stat", self.lidar_cell_stat))
+        self.lidar_fill = str(config.get("empty_fill", self.lidar_fill))
+
+    def accept_lidar_config(self, config: dict[str, Any]) -> Settings:
+        """Apply accepted LiDAR params and store them in settings (saved by the GUI)."""
+        self.apply_lidar_config(config)
+        self.settings = replace(self.settings, lidar_config=dict(config))
+        return self.settings
 
     def work_dir(self) -> Path:
         """Hidden work directory under the chosen output root."""
@@ -102,3 +154,6 @@ class WizardState:
         self.zoom = None
         self.epsg = None
         self.nodata_value = None
+        self.last_run = None
+        self.verify_report = None
+        self.preview_tile = None

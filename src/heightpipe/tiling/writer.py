@@ -42,6 +42,8 @@ class TileOutcome:
             "status": self.status,
             "kind": self.error_kind,
             "reason": self.reason,
+            "min_elevation": self.min_elevation,
+            "max_elevation": self.max_elevation,
         }
 
 

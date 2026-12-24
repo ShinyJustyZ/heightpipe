@@ -23,17 +23,22 @@ Stages 0–4 are implemented: headless `inspect`, `prepare`, `tile`, `run` and
 `verify` work on GeoTIFF/IMG rasters and classified LAS/LAZ LiDAR (working
 copies, CRS/flip/NoData fixes, 3857 VRT, bounds/zoom/stats, Terrarium PNG +
 QET1 tiles, `bounds.txt`, resume, verification, optional CloudCompare/PDAL CSF
-engines). Stage 5 (PySide6 GUI foundation) is built and awaiting user review —
-launch it with `.venv\Scripts\python.exe -m heightpipe` (headless CLI remains
-`.venv\Scripts\python.exe -m heightpipe.cli ...`), manual checklist in
-[`docs/gui-smoke.md`](docs/gui-smoke.md). Stages 6–8 (preview, verify/LiDAR
-tuning pages, polish) follow after sign-off.
+engines). The PySide6 GUI is built through Stage 7 and awaiting user review:
+dynamic wizard (Source → Inspect & fixes → optional LiDAR tuning → Zoom &
+format → Run → Preview & map → Verify report), preview for PNG/QET1 with
+NoData/overflow highlighting and drag profiles, per-tile verify browser with
+copyable bounds, and sample before/after LiDAR tuning. Launch with
+`.venv\Scripts\python.exe -m heightpipe` (headless CLI remains
+`.venv\Scripts\python.exe -m heightpipe.cli ...`); manual checklist in
+[`docs/gui-smoke.md`](docs/gui-smoke.md). Stage 8 (polish, packaging) follows
+after sign-off; Stage 5 round-2 polish items remain tracked in
+[`docs/KNOWN-ISSUES.md`](docs/KNOWN-ISSUES.md).
 
 | Doc | Purpose |
 |-----|---------|
 | [`AGENTS.md`](AGENTS.md) | Working rules, invariants, architecture, env setup |
 | [`docs/STATUS.md`](docs/STATUS.md) | Live snapshot: what's done, the next task, decisions, gotchas |
-| [`docs/gui-smoke.md`](docs/gui-smoke.md) | Manual GUI smoke checklist and review questions |
+| [`docs/gui-smoke.md`](docs/gui-smoke.md) | Manual GUI smoke checklist/review questions for Stages 5–7 |
 | [`docs/KNOWN-ISSUES.md`](docs/KNOWN-ISSUES.md) | Deferred polish issues (KI-1 … KI-8 from Stage 5 review round 2, planned for Stage 8) |
 | [`PLAN.md`](PLAN.md) | Full staged build plan with checkboxes and acceptance criteria |
 | [`docs/REFERENCE.md`](docs/REFERENCE.md) | Condensed formulas, formats, reference script map |

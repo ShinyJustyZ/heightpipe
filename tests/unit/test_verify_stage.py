@@ -40,6 +40,11 @@ def test_verify_clean_dataset_reports_ok_and_nodata(tmp_path, name):
     assert report.ok, report.issues
     assert report.expected_tiles == report.actual_tiles == 2
     assert report.bounds_ok and report.missing == [] and report.corrupt == []
+    assert len(report.tiles) == 2
+    assert all(tile.status == "ok" for tile in report.tiles)
+    assert all(tile.nodata_pixels * 2 == tile.total_pixels for tile in report.tiles)
+    assert [tile.rel for tile in report.tiles] == [f"1/0/0{fmt.ext}", f"1/1/0{fmt.ext}"]
+    assert report.to_dict()["tiles"][0]["status"] == "ok"
     assert report.nodata_fraction == pytest.approx(0.5)
     if name == "qet1":
         assert report.qet1_error_limit == pytest.approx(0.25) and report.qet1_max_error == 0.0
@@ -53,6 +58,12 @@ def test_verify_catches_missing_corrupt_and_bounds_mismatch(tmp_path):
     report = verify_dataset(out, plan, "png", settings)
     assert not report.ok
     assert len(report.corrupt) == 1 and len(report.missing) == 1
+    by_status = {tile.status for tile in report.tiles}
+    assert by_status == {"corrupt", "missing"}
+    corrupt = next(tile for tile in report.tiles if tile.status == "corrupt")
+    assert corrupt.rel == "1/0/0.png" and corrupt.reason
+    missing = next(tile for tile in report.tiles if tile.status == "missing")
+    assert missing.rel == "1/1/0.png" and missing.x == 1 and missing.y == 0
     assert any("missing" in issue for issue in report.issues)
     assert any("corrupt" in issue for issue in report.issues)
     write_bounds(out, Bounds(0.0, 0.0, 1.0, 1.0))

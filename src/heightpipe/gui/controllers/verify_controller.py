@@ -1,0 +1,236 @@
+"""Pure verification-page logic: browser rows, filters, summaries and verify task wrapper."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from heightpipe.config.settings import Settings
+from heightpipe.core.errors import CancelledError, HeightPipeError
+from heightpipe.core.events import CancelToken, ProgressCallback, emit_progress
+from heightpipe.pipeline.planning import build_tile_plan
+from heightpipe.pipeline.verify_stage import VerifyReport, verify_dataset
+from heightpipe.pipeline.verify_tiles import TileVerifyResult
+
+ERROR_FILTER_THRESHOLD = 0.01
+ISSUE_STATUSES = ("corrupt", "missing", "unexpected", "failed")
+
+BROWSER_FILTERS = (
+    ("all", "All tile records"),
+    ("issues", "Issues only"),
+    ("corrupt", "Corrupt tiles"),
+    ("missing", "Missing tiles"),
+    ("skipped_empty", "Skipped empty tiles"),
+    ("error", f"Source error > {ERROR_FILTER_THRESHOLD:g} m"),
+)
+
+
+@dataclass(frozen=True)
+class TileBrowserRow:
+    """One row for the per-tile error browser table."""
+
+    rel: str
+    x: int | None
+    y: int | None
+    status: str
+    reason: str = ""
+    source_max_error: float | None = None
+    qet1_grid_error: float | None = None
+    nodata_fraction: float | None = None
+    min_elevation: float | None = None
+    max_elevation: float | None = None
+
+
+@dataclass(frozen=True)
+class VerifyJob:
+    """Inputs for a background (or standalone) verification run."""
+
+    dataset_dir: Path
+    plan: Any
+    format_name: str
+    settings: Settings
+    source_path: Path | None = None
+
+
+def verify_inputs_from_state(state: Any) -> VerifyJob | None:
+    """Build a VerifyJob from wizard state after a run (or from prepared DEM + zoom)."""
+    last_run = getattr(state, "last_run", None)
+    prepared = getattr(state, "prepared", None)
+    if last_run is not None and getattr(last_run, "plan", None) is not None:
+        fmt = (
+            last_run.tiling.format_name
+            if getattr(last_run, "tiling", None) is not None
+            else state.settings.output_format
+        )
+        source = prepared.dem_vrt if prepared is not None else None
+        return VerifyJob(last_run.dataset_dir, last_run.plan, fmt, state.settings, source)
+    if prepared is None or getattr(state, "zoom", None) is None:
+        return None
+    try:
+        plan = build_tile_plan(prepared.bounds, int(state.zoom))
+    except (HeightPipeError, ValueError):
+        return None
+    return VerifyJob(
+        dataset_dir=state.dataset_dir(),
+        plan=plan,
+        format_name=state.settings.output_format,
+        settings=state.settings,
+        source_path=prepared.dem_vrt,
+    )
+
+
+def verify_task(
+    job: VerifyJob,
+    *,
+    progress: ProgressCallback | None = None,
+    cancel_token: CancelToken | None = None,
+) -> Any:
+    """Run verification for the GUI worker; never raises HeightPipeError."""
+    from heightpipe.gui.workers import WorkerOutcome
+
+    try:
+        if cancel_token is not None:
+            cancel_token.raise_if_cancelled()
+        emit_progress(progress, "verify", 0, 2, "checking bounds, layout and tiles")
+        report = verify_dataset(
+            job.dataset_dir,
+            job.plan,
+            job.format_name,
+            job.settings,
+            source_path=job.source_path,
+        )
+        if cancel_token is not None:
+            cancel_token.raise_if_cancelled()
+        emit_progress(progress, "verify", 2, 2, "verification complete")
+    except CancelledError:
+        return WorkerOutcome(kind="verify", ok=False, cancelled=True, error="cancelled")
+    except (HeightPipeError, OSError, ValueError) as exc:
+        return WorkerOutcome(kind="verify", ok=False, error=str(exc))
+    return WorkerOutcome(
+        kind="verify",
+        ok=True,
+        payload={"report": report, "summary": report.to_dict()},
+    )
+
+
+def build_browser_rows(report: VerifyReport) -> list[TileBrowserRow]:
+    """Convert a VerifyReport's tile records into browser rows (legacy fallback included)."""
+    records: list[TileVerifyResult] = list(report.tiles)
+    if not records:
+        records = _legacy_records(report)
+    rows: list[TileBrowserRow] = []
+    for tile in records:
+        fraction = tile.nodata_pixels / tile.total_pixels if tile.total_pixels else None
+        rows.append(
+            TileBrowserRow(
+                rel=tile.rel,
+                x=tile.x,
+                y=tile.y,
+                status=tile.status,
+                reason=tile.reason,
+                source_max_error=tile.source_max_error,
+                qet1_grid_error=tile.qet1_grid_error,
+                nodata_fraction=fraction,
+                min_elevation=tile.min_elevation,
+                max_elevation=tile.max_elevation,
+            )
+        )
+    status_rank = {status: index for index, status in enumerate(ISSUE_STATUSES)}
+    return sorted(
+        rows,
+        key=lambda row: (0 if row.status in status_rank else 1, row.rel),
+    )
+
+
+def _legacy_records(report: VerifyReport) -> list[TileVerifyResult]:
+    records = [
+        TileVerifyResult(
+            rel=item.get("path", ""),
+            x=None,
+            y=None,
+            status="corrupt",
+            reason=item.get("reason", ""),
+        )
+        for item in report.corrupt
+    ]
+    records.extend(
+        TileVerifyResult(rel=rel, x=None, y=None, status="missing") for rel in report.missing
+    )
+    records.extend(
+        TileVerifyResult(rel=rel, x=None, y=None, status="unexpected") for rel in report.unexpected
+    )
+    return records
+
+
+def filter_browser_rows(
+    rows: list[TileBrowserRow], filter_key: str, *, error_threshold: float = ERROR_FILTER_THRESHOLD
+) -> list[TileBrowserRow]:
+    """Apply the browser's status/error filter."""
+    key = str(filter_key)
+    if key == "all":
+        return list(rows)
+    if key == "issues":
+        return [row for row in rows if row.status in ISSUE_STATUSES]
+    if key == "error":
+        return [
+            row
+            for row in rows
+            if row.source_max_error is not None and row.source_max_error > error_threshold
+        ]
+    return [row for row in rows if row.status == key]
+
+
+def format_report_summary(report: VerifyReport, plan: Any | None = None) -> str:
+    """Readable multi-line verification summary for the verify page."""
+    lines = [
+        f"Verification: {'OK' if report.ok else 'FAILED'}  ·  Dataset: {report.dataset_dir}",
+        f"Format: {report.format_name.upper()}  ·  Zoom: {report.zoom}  ·  "
+        f"Tiles expected {report.expected_tiles}, actual {report.actual_tiles}, "
+        f"skipped empty {report.skipped_empty}",
+        f"Missing: {len(report.missing)}  ·  Corrupt: {len(report.corrupt)}  ·  "
+        f"Unexpected: {len(report.unexpected)}  ·  "
+        f"Bounds: {'OK' if report.bounds_ok else 'MISMATCH'}",
+        f"NoData: {report.nodata_fraction * 100:.2f}% "
+        f"({report.nodata_pixels}/{report.total_pixels})",
+    ]
+    if report.min_elevation is not None and report.max_elevation is not None:
+        lines.append(
+            f"Elevation range in tiles: {report.min_elevation:.3f}..{report.max_elevation:.3f} m"
+        )
+    if report.source_max_error is not None:
+        lines.append(f"Source round-trip max error: {report.source_max_error:.6f} m")
+    if report.qet1_max_error is not None:
+        limit = (
+            f" (limit {report.qet1_error_limit:.4f} m)"
+            if report.qet1_error_limit is not None
+            else ""
+        )
+        lines.append(f"QET1 max error: {report.qet1_max_error:.6f} m{limit}")
+    if report.issues:
+        lines.append("Issues:")
+        lines.extend(f"  • {issue}" for issue in report.issues)
+    return "\n".join(lines)
+
+
+def bounds_display_text(report: VerifyReport | None, plan: Any | None = None) -> str:
+    """Return the bounds line to display/copy (prefer the file contents, else plan bounds)."""
+    if report is not None and report.bounds_text:
+        return report.bounds_text
+    if plan is not None and getattr(plan, "bounds", None) is not None:
+        return plan.bounds.format_bounds_txt()
+    return ""
+
+
+__all__ = [
+    "BROWSER_FILTERS",
+    "ERROR_FILTER_THRESHOLD",
+    "VerifyJob",
+    "TileBrowserRow",
+    "bounds_display_text",
+    "build_browser_rows",
+    "filter_browser_rows",
+    "format_report_summary",
+    "verify_inputs_from_state",
+    "verify_task",
+]

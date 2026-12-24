@@ -25,19 +25,30 @@ from heightpipe.config.settings import Settings
 from heightpipe.core.errors import ConfigError
 from heightpipe.core.logging_setup import configure_logging
 from heightpipe.gui.pages.inspect_page import InspectPage
+from heightpipe.gui.pages.lidar_page import LidarPage
+from heightpipe.gui.pages.preview_page import PreviewPage
 from heightpipe.gui.pages.run_page import RunPage
 from heightpipe.gui.pages.source_page import SourcePage
+from heightpipe.gui.pages.verify_page import VerifyPage
 from heightpipe.gui.pages.zoom_page import ZoomPage
 from heightpipe.gui.settings_dialog import SettingsDialog
 from heightpipe.gui.state import WizardState
 from heightpipe.gui.widgets.wrapping import apply_wrapping_label_policy
 
 logger = logging.getLogger(__name__)
-STEP_TITLES = ("Source", "Inspect & fixes", "Zoom & format", "Run")
+STEP_TITLES = {
+    "source": "Source",
+    "inspect": "Inspect & fixes",
+    "lidar": "LiDAR tuning",
+    "zoom": "Zoom & format",
+    "run": "Run",
+    "preview": "Preview & map",
+    "verify": "Verify report",
+}
 
 
 class MainWindow(QMainWindow):
-    """Four-step wizard: source → inspect/fixes → zoom/format → run/verify."""
+    """Dynamic wizard: source → inspect → optional LiDAR tuning → zoom → run → preview → verify."""
 
     log_line = Signal(str)
 
@@ -54,10 +65,30 @@ class MainWindow(QMainWindow):
 
         self.source_page = SourcePage(self.state)
         self.inspect_page = InspectPage(self.state)
+        self.lidar_page = LidarPage(self.state)
         self.zoom_page = ZoomPage(self.state)
         self.run_page = RunPage(self.state)
-        self.pages = [self.source_page, self.inspect_page, self.zoom_page, self.run_page]
-        for page in self.pages:
+        self.preview_page = PreviewPage(self.state)
+        self.verify_page = VerifyPage(self.state)
+        self.all_pages = [
+            self.source_page,
+            self.inspect_page,
+            self.lidar_page,
+            self.zoom_page,
+            self.run_page,
+            self.preview_page,
+            self.verify_page,
+        ]
+        self._page_titles = {
+            self.source_page: STEP_TITLES["source"],
+            self.inspect_page: STEP_TITLES["inspect"],
+            self.lidar_page: STEP_TITLES["lidar"],
+            self.zoom_page: STEP_TITLES["zoom"],
+            self.run_page: STEP_TITLES["run"],
+            self.preview_page: STEP_TITLES["preview"],
+            self.verify_page: STEP_TITLES["verify"],
+        }
+        for page in self.all_pages:
             apply_wrapping_label_policy(page)
 
         central = QWidget()
@@ -81,7 +112,7 @@ class MainWindow(QMainWindow):
 
         self.stack = QStackedWidget()
         self.scroll_areas: list[QScrollArea] = []
-        for page in self.pages:
+        for page in self.all_pages:
             page.setObjectName("pageRoot")
             scroll = QScrollArea()
             scroll.setWidgetResizable(True)
@@ -110,7 +141,7 @@ class MainWindow(QMainWindow):
         root.addWidget(nav)
         self.setCentralWidget(central)
 
-        for page in self.pages:
+        for page in self.all_pages:
             page.changed.connect(self._update_nav)
             page.busy_changed.connect(self._on_busy_changed)
         self.log_line.connect(self.run_page.append_log)
@@ -163,20 +194,35 @@ class MainWindow(QMainWindow):
 
     # ------------------------------------------------------------------ navigation
     def _current_page(self) -> QWidget:
-        return self.pages[self.stack.currentIndex()]
+        return self.all_pages[self.stack.currentIndex()]
 
-    def _go_to(self, index: int) -> None:
-        index = max(0, min(len(self.pages) - 1, index))
-        self.stack.setCurrentIndex(index)
-        self.pages[index].on_enter()
-        self.scroll_areas[index].verticalScrollBar().setValue(0)
+    def _visible_pages(self) -> list[QWidget]:
+        """Wizard pages in order; the LiDAR tuning page is auto-skipped for pure rasters."""
+        return [
+            page for page in self.all_pages if page is not self.lidar_page or self.state.has_lidar()
+        ]
+
+    def _go_to(self, visible_index: int) -> None:
+        pages = self._visible_pages()
+        index = max(0, min(len(pages) - 1, visible_index))
+        target = pages[index]
+        stack_index = self.all_pages.index(target)
+        self.stack.setCurrentIndex(stack_index)
+        target.on_enter()
+        self.scroll_areas[stack_index].verticalScrollBar().setValue(0)
         self._update_nav()
 
     def _update_nav(self) -> None:
-        index = self.stack.currentIndex()
-        self.step_label.setText(f"Step {index + 1} of {len(self.pages)} — {STEP_TITLES[index]}")
+        pages = self._visible_pages()
+        current = self._current_page()
+        if current not in pages:
+            current = pages[min(len(pages) - 1, 1)]
+        index = pages.index(current)
+        for position, page in enumerate(pages, start=1):
+            page.set_step_heading(f"{position} · {self._page_titles[page]}")
+        self.step_label.setText(f"Step {index + 1} of {len(pages)} — {self._page_titles[current]}")
         self.back_button.setEnabled(index > 0 and not self._busy)
-        self.next_button.setVisible(index < len(self.pages) - 1)
+        self.next_button.setVisible(index < len(pages) - 1)
         self.next_button.setEnabled(not self._busy)
 
     def _on_busy_changed(self, busy: bool) -> None:
@@ -192,10 +238,11 @@ class MainWindow(QMainWindow):
     def _on_next(self) -> None:
         if self._busy:
             return
-        index = self.stack.currentIndex()
-        page = self.pages[index]
-        if index == 0:
-            old_key = (self.state.source_dir, self.state.output_root, self.state.name)
+        pages = self._visible_pages()
+        page = self._current_page()
+        index = pages.index(page)
+        is_source = page is self.source_page
+        old_key = (self.state.source_dir, self.state.output_root, self.state.name)
         page.apply()
         error = page.validate()
         if error:
@@ -203,7 +250,7 @@ class MainWindow(QMainWindow):
             return
         if not page.on_leave():
             return
-        if index == 0:
+        if is_source:
             new_key = (self.state.source_dir, self.state.output_root, self.state.name)
             if new_key != old_key:
                 self.state.invalidate_after_source_change()
@@ -212,10 +259,13 @@ class MainWindow(QMainWindow):
     def _on_back(self) -> None:
         if self._busy:
             return
-        index = self.stack.currentIndex()
+        pages = self._visible_pages()
+        page = self._current_page()
+        if page not in pages:
+            return
+        index = pages.index(page)
         if index <= 0:
             return
-        page = self.pages[index]
         page.apply()
         if not page.on_leave():
             return
@@ -228,7 +278,13 @@ class MainWindow(QMainWindow):
             self.state.settings = dialog.result_settings
             self.statusBar().showMessage(self._settings_summary())
             current = self._current_page()
-            if current in (self.zoom_page, self.run_page):
+            if current in (
+                self.zoom_page,
+                self.run_page,
+                self.lidar_page,
+                self.preview_page,
+                self.verify_page,
+            ):
                 current.refresh()
 
     def _show_about(self) -> None:
@@ -245,7 +301,16 @@ class MainWindow(QMainWindow):
         )
 
     def closeEvent(self, event: QCloseEvent) -> None:
-        if self.run_page.controller.is_running or self.inspect_page.controller.is_running:
+        running = any(
+            controller.is_running
+            for controller in (
+                self.inspect_page.controller,
+                self.lidar_page.controller,
+                self.run_page.controller,
+                self.verify_page.controller,
+            )
+        )
+        if running:
             answer = QMessageBox.question(
                 self,
                 "Task running",
@@ -256,6 +321,6 @@ class MainWindow(QMainWindow):
             if answer != QMessageBox.StandardButton.Yes:
                 event.ignore()
                 return
-        for page in self.pages:
+        for page in self.all_pages:
             page.shutdown()
         event.accept()

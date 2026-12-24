@@ -36,6 +36,26 @@ def test_load_missing_file_returns_defaults(tmp_path):
     assert load(tmp_path / "nope.json") == Settings()
 
 
+def test_settings_lidar_config_roundtrip_and_validation(tmp_path):
+    config = {
+        "engine": "pdal-csf",
+        "selection_text": "2",
+        "scene": "FLAT",
+        "cloth_resolution": 0.4,
+        "class_threshold": 0.25,
+        "grid_step": 0.5,
+        "cell_stat": "avg",
+        "empty_fill": "nearest",
+    }
+    settings = Settings(lidar_config=config)
+    path = tmp_path / "settings.json"
+    save(path, settings)
+    loaded = load(path)
+    assert loaded == settings and loaded.lidar_config == config
+    with pytest.raises(ConfigError, match="lidar_config"):
+        Settings(lidar_config=["not", "an", "object"])
+
+
 def test_load_unknown_keys_ignored_and_missing_keys_defaulted(tmp_path, caplog):
     path = tmp_path / "settings.json"
     path.write_text('{"output_format": "qet1", "future_option": 1}', encoding="utf-8")

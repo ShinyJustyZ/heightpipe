@@ -59,6 +59,9 @@ def test_run_pipeline_png_and_qet1_layout_and_bounds(make_geotiff, tmp_path):
     assert parse_bounds_txt(result.bounds_file) == result.prepare.bounds
     assert result.verify.source_max_error is not None
     assert result.verify.source_max_error <= 1.0 / 256.0 + 0.001
+    assert result.verify.tiles and all(tile.status == "ok" for tile in result.verify.tiles)
+    assert all(tile.source_max_error is not None for tile in result.verify.tiles)
+    assert max(tile.source_max_error for tile in result.verify.tiles) <= 1.0 / 256.0 + 0.001
     bounds, zoom, zoom_dir = _mock_processor_discovery(out / "Demo")
     assert zoom == 8 and bounds["minX"] == pytest.approx(result.prepare.bounds.min_x)
     png_tiles = list(zoom_dir.rglob("*.png"))
@@ -99,6 +102,15 @@ def test_dry_run_writes_no_dataset_and_failed_tiling_writes_no_bounds(make_geoti
     assert fail.tiling is not None and fail.tiling.stats.tiles_failed >= 1
     assert not (tmp_path / "out_fail" / "High" / "bounds.txt").exists()
     assert any("bounds.txt was not written" in m for m in fail.messages)
+    failure = fail.tiling.failures[0]
+    assert failure.error_kind == "overflow"
+    assert failure.min_elevation == failure.max_elevation == 9000.0
+    assert failure.to_failure_dict()["min_elevation"] == 9000.0
+    from heightpipe.pipeline.preview_stage import STATUS_OVERFLOW, build_preview_model
+
+    model = build_preview_model(fail.dataset_dir, fail.plan, "qet1", state=None)
+    overflow = model.entries_by_status(STATUS_OVERFLOW)
+    assert overflow and overflow[0].elevation_range == (9000.0, 9000.0)
 
 
 def test_cli_run_and_verify_end_to_end(make_geotiff, tmp_path, capsys):

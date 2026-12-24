@@ -9,9 +9,14 @@ from typing import Any
 from heightpipe.config import defaults
 from heightpipe.core.models import Bounds
 from heightpipe.geo.zoom import resolution_at_zoom, tile_span
-from heightpipe.tiling.plan import plan_tiles
+from heightpipe.tiling.plan import TilePlan, plan_tiles
 
 DEFAULT_ESTIMATE_BYTES = 20000
+
+
+def build_tile_plan(bounds: Bounds, zoom: int) -> TilePlan:
+    """Public pipeline helper for GUI pages that need the exact tile plan object."""
+    return plan_tiles(bounds, zoom)
 
 
 @dataclass(frozen=True)
@@ -52,7 +57,7 @@ def estimate_plan(
         raise ValueError(
             f"format must be one of {defaults.ALLOWED_OUTPUT_FORMATS}, got {format_name!r}"
         )
-    plan = plan_tiles(bounds, zoom)
+    plan = build_tile_plan(bounds, zoom)
     center_lat = (bounds.min_z + bounds.max_z) / 2.0
     resolution = resolution_at_zoom(zoom, center_lat)
     if not math.isfinite(resolution):

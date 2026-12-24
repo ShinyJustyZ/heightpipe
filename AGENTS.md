@@ -11,10 +11,15 @@ plan with checkboxes.
   that turns raw height data (GeoTIFF/IMG, LiDAR LAS/LAZ, XYZ/ASC/TIN) into
   web-mercator elevation tiles (Terrarium PNG by default, QET1 opt-in) plus a
   `bounds.txt` file for Terra++ / TerraPlusMinus custom terrain datasets.
-- **Current state:** only the Stage 0 scaffold exists (folders, empty
-  `__init__.py`, docs). There is **no implementation code yet**.
-- **Next task:** implement the Stage 0 modules listed in `PLAN.md` and
-  `docs/STATUS.md`.
+- **Current state:** Stages 0–4 (headless core/CLI) are complete; the GUI is
+  built through Stage 7 (Stage 5 foundation + round 1 fixes, Stage 6 preview/
+  map, Stage 7 verify browser + LiDAR tuning) and **awaits user review/sign-off**
+  (Stage 5 boxes + Stage 6–7 boxes remain unchecked until feedback is
+  addressed). Stage 8 polish/packaging has not started; KI-1 … KI-8 in
+  `docs/KNOWN-ISSUES.md` are deliberately deferred to Stage 8.
+- **Next task:** get user review for Stages 5–7 using `docs/gui-smoke.md`,
+  apply feedback, tick PLAN boxes, then proceed to Stage 8 only with the
+  user's go-ahead (live details in `docs/STATUS.md`).
 - **Workflow:** take the next unchecked task → implement in small modules →
   add tests → `python -m pytest -q` → commit (`Stage N: <summary>`) → tick the
   checkbox in `PLAN.md` and update `docs/STATUS.md`.

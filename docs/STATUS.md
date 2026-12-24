@@ -5,31 +5,38 @@
 
 ## Current snapshot
 
-- **Phase:** Stages 0–4 complete; Stage 5 GUI foundation **built, review
-  round 1 fixes applied; round 2 polish issues deliberately deferred by the
-  user to the polishing stage** (tracked in `docs/KNOWN-ISSUES.md`). PLAN
-  Stage 5 boxes stay unchecked until user sign-off.
-- **Last commit:** `docs: record deferred GUI polish issues (Stage 5 review round 2)`.
+- **Phase:** Stages 0–4 complete; Stage 5 GUI foundation **built, awaiting
+  sign-off** (round 1 fixes applied; round 2 polish issues deliberately
+  deferred by the user to Stage 8, tracked in `docs/KNOWN-ISSUES.md`); Stages
+  6–7 **built, awaiting user review/sign-off** (PLAN boxes for Stages 5–7
+  stay unchecked until user feedback is addressed).
+- **Last commit:** `Stage 6-7: preview/map pages, verify browser and LiDAR tuning`.
 - **Code state:** Stage 0 core/config/util + Stage 1 `geo/` + Stage 2
-  `formats/` + `tiling/` + Stage 3 `pipeline/` (bounds_out, verify_stage,
-  orchestrator) + Stage 4 `lidar/` (discover, classification, options,
-  rasterize/grid/geotiff, cloudcompare, pdal_ground, sample, tuning, variants)
-  + `pipeline/inspect_stage.py`, `pipeline/planning.py` + Stage 5 `gui/`
-  (`app.py`, `main_window.py`, `workers.py`, `settings_dialog.py`, `state.py`,
-  `formatting.py`, `pages/source_page.py`, `inspect_page.py`, `zoom_page.py`,
-  `run_page.py`, `base.py`); CLI `inspect`/`prepare`/`tile`/`run`/`verify`
-  (handlers in `cli_commands.py`, shared flags in `cli_support.py`). Tests
-  green (unit + integration; new GUI payload/formatting/planning tests), ruff
-  check + format clean. Offscreen GUI smoke scripts passed for raster
-  PNG+QET1, classified LAS, missing-CRS EPSG flow, settings dialog and cancel
-  (scripts in temp dir, not committed; checklist in `docs/gui-smoke.md`).
+  `formats/` + `tiling/` + Stage 3 `pipeline/` + Stage 4 `lidar/` + Stage 5
+  GUI foundation + **Stage 6 preview**: `preview/colormap.py`,
+  `preview/hillshade.py`, `preview/tiles.py`, `preview/profile.py`,
+  `gui/widgets/tile_view.py`, `map_view.py`, `profile_chart.py`,
+  `gui/pages/preview_page.py`, `pipeline/preview_stage.py`; **Stage 7**:
+  `pipeline/tuning_stage.py`, `tuning_presets.py`, `pipeline/verify_tiles.py`,
+  `pipeline/verify_stage.py` per-tile records, `gui/controllers/` (`preview`,
+  `verify`, `lidar`), `gui/widgets/tuning_filter_form.py`,
+  `sample_area_selector.py`, `classification_picker.py`,
+  `tuning_result_panel.py`, `gui/pages/lidar_page.py`, `verify_page.py`,
+  dynamic 6/7-step wizard in `main_window.py` (LiDAR page auto-skipped for pure
+  rasters), persisted `Settings.lidar_config`. Tests green (**305 tests**,
+  unit + integration), `ruff check` + `ruff format` clean. Offscreen GUI smoke
+  flows passed for raster PNG (source→inspect→prepare→run→preview/profile→
+  verify/copy bounds), classified LAS (inspect→prepare→LiDAR sample before/
+  after + profile→Accept saved config→run→preview→verify), and QET1 overflow
+  (failed run exposes red overflow cell + min/max in preview); scripts in temp
+  dir, not committed.
 - **Real-data smoke test:** verified on `../sample_provider_dataset_tiff`
   (PNG, zoom 16, 5500 planned / 4703 written / 797 empty / 0 failed, verify
   OK, bounds `minX: 10.2727822, minZ: 58.9683846, maxX: 10.5699216,
-  maxZ: 59.2462658`, output `out/SampleProvider/`). Re-verified after Stage 4
-  changes (same numbers, verify OK, nodata 3.2%). Stage 5 did not change
-  prepare/tile/bounds/verify code paths; rerun policy still applies after any
-  such change (see `AGENTS.md` → "Real-data smoke test").
+  maxZ: 59.2462658`, output `out/SampleProvider/`). Re-run after Stage 6–7
+  verify changes (with `--resume`): 5500 expected / 0 written / 797 empty /
+  4703 existing / 0 failed, verify OK, nodata 3.2%; standalone verify also
+  OK (missing=0 corrupt=0 unexpected=0 bounds_ok=True).
 
 ## Local environment (verified)
 
@@ -49,19 +56,24 @@
 
 ## Next task (start here)
 
-Stage 5 — **user sign-off** pending; round 2 polish items deferred:
+**User review/sign-off pending for Stages 5–7** (Stage 8 not started; round 2
+polish items KI-1 … KI-8 are still deliberately deferred to Stage 8):
 
-1. Round 2 interactive review (Windows dark mode) raised 8 polish issues
-   (dark-mode combo popups, spin arrows as black squares, weak inspecting
-   indicator, invisible unchecked checkbox/radio indicators, confusing
-   "One-click fixes", unclear Start vs Resume, more debug log detail during
-   verification). Per the user's instruction these were **not** implemented
-   now; they are recorded in `docs/KNOWN-ISSUES.md` (KI-1 … KI-8) and assigned
-   to the Stage 8 polishing pass. Do not start them unless the user asks.
-2. Do not move to Stage 6 without the user's go-ahead; Stages 4 and 5 remain
-   the focus. Launch `.venv\Scripts\python.exe -m heightpipe` if the user asks
-   for a Stage 5 re-check; after explicit sign-off mark the Stage 5 boxes
-   `[x]` in `PLAN.md` and record the sign-off here.
+1. Launch `.venv\Scripts\python.exe -m heightpipe` and review the new flow
+   against `docs/gui-smoke.md` sections 6–7: Preview & map (tile map status
+   colors, bounds gold outline, click tile, PNG/QET1 tile preview, NoData
+   toggle, zoom/pan, drag profile, overflow red cell with min/max) and Verify
+   report (summary, copy bounds, per-tile browser/filters) plus LiDAR tuning
+   (classification histogram picker, CSF params, sample area selector,
+   before/after hillshade + shared profile, Accept persists settings). Also
+   re-check the Stage 5 pages if not already signed off.
+2. Apply user feedback, re-test, then tick the relevant PLAN boxes. Do not
+   start Stage 8 or the deferred KI-1 … KI-8 polish items without explicit
+   user go-ahead.
+3. Note: external CloudCompare/PDAL CSF engines are still not installed on
+   this machine; real classified LiDAR tuning works via `laspy` (verified in
+   offscreen smoke), while external tuning is covered by fake-backend tests
+   and shows a readable "not installed" error in the GUI.
 
 ### Stage 5 review feedback log
 
@@ -255,6 +267,34 @@ Working CLI now:
   discover/classification/rasterize/cloudcompare/pdal/tuning and an
   end-to-end LAS -> DEM -> PNG/QET1 tiles + bounds + verify flow.
 
+- [ ] Stage 6 Preview & maps **built, awaiting user review/sign-off**:
+  `preview/colormap.py` (terrain ramp, normalization, NoData colors, shade
+  blend), `preview/hillshade.py` (illumination, grayscale RGBA, combined
+  terrain preview), `preview/tiles.py` (PNG/QET1 decode, per-tile stats and
+  QET1 precision metadata), `preview/profile.py` (bilinear/nearest
+  cross-section, NoData gaps, default line), `pipeline/preview_stage.py`
+  (ready/empty/overflow/failed/missing map model, bounds-fraction overlay),
+  `gui/widgets/tile_view.py` (zoom/pan, drag profile, magenta NoData highlight,
+  overflow/error message), `map_view.py` (clickable status grid + gold bounds
+  rectangle), `profile_chart.py`, `gui/pages/preview_page.py`; tests
+  `test_colormap.py`, `test_hillshade.py`, `test_preview_tiles.py`,
+  `test_profile.py`, `test_preview_stage.py`, controller tests.
+- [ ] Stage 7 GUI verify & LiDAR tuning **built, awaiting user review/sign-off**:
+  `pipeline/verify_stage.py` + `verify_tiles.py` per-tile records (status,
+  NoData, elevation range, source error, QET1 grid error) and tiling failure
+  min/max; `pipeline/tuning_stage.py` + `tuning_presets.py` before/after job
+  API with fake-backend injection and serializable params;
+  `gui/controllers/` (`preview_controller.py`, `verify_controller.py`,
+  `lidar_controller.py`) Qt-free logic; `gui/pages/verify_page.py` (summary,
+  per-tile browser/filters, copy bounds, background re-verify);
+  `gui/pages/lidar_page.py` + `classification_picker.py`,
+  `tuning_filter_form.py`, `sample_area_selector.py`,
+  `tuning_result_panel.py` (histogram picker, CSF params, sample presets,
+  before/after hillshade + shared profile, Accept → `Settings.lidar_config`);
+  dynamic wizard wiring in `main_window.py` (LiDAR step auto-skipped for pure
+  rasters); tests `test_tuning_stage.py`, controller/state/config tests,
+  updated verify/settings/stage3 integration assertions.
+
 - [ ] Stage 5 GUI foundation **built; review round 1 fixes applied, awaiting
   user sign-off** (do not tick until re-reviewed): `gui/app.py`,
   `main_window.py`, `workers.py`, `settings_dialog.py`, `state.py`,
@@ -439,8 +479,51 @@ Working CLI now:
   causes: hard-coded light QSS colors vs Windows dark palette on unstyled
   subcontrols/popups. Stage 5 code was not changed for these.
 
+- **D28 (Stage 6):** Preview is pure `numpy`/Pillow (no matplotlib/Qt in
+  `preview/`): `render_preview` combines a terrain hypsometric ramp with a
+  northwest-lit hillshade; NoData is transparent by default or magenta
+  highlight `(230,45,160,190)` for tile views. `load_tile` infers PNG/QET1
+  from suffix, computes per-tile stats, and reports QET1 scale/error limit/grid
+  residual. Profiles use pixel-center `(col,row)` coordinates with bilinear
+  interpolation (NoData contributes a gap) and distance = pixel distance ×
+  cell size. Preview map model lives in `pipeline/preview_stage.py` (reads
+  tiling state + filesystem) and classifies planned tiles as ready/empty/
+  overflow/failed/missing; `TileOutcome.to_failure_dict()` now stores
+  `min_elevation`/`max_elevation` so overflow tiles show their range.
+- **D29 (Stage 6-7 wizard):** Wizard is dynamic: Source → Inspect & fixes →
+  LiDAR tuning (only when `WizardState.has_lidar()`, auto-skipped for pure
+  rasters) → Zoom & format → Run → Preview & map → Verify report. Page
+  headings/numbering are updated from `MainWindow` (`set_step_heading`), and
+  RunPage.validate requires a non-dry `state.last_run` before Preview/Verify.
+  After a run, `state.last_run` / `state.verify_report` feed Preview and
+  Verify; Run can still be re-run later.
+- **D30 (Stage 7 tuning):** `pipeline/tuning_stage.py` adds a before/after job
+  API: baseline grid from all sample points + one candidate filter (laspy
+  selected classes, CloudCompare QCSF, or PDAL CSF) with optional injected
+  `external_runner` for tests; external failures return a readable
+  `after.error` instead of crashing. Sample presets are center + four clamped
+  corners. GUI-controller logic is Qt-free under `gui/controllers/`. Accept
+  persists only parameter values (no source paths) in
+  `Settings.lidar_config` (validated dict, atomic JSON) and applies engine/
+  selection/CSF/raster fields to `WizardState` for the run/inspect pages.
+- **D31 (Stage 6-7 verify):** `VerifyReport.tiles` stores a `TileVerifyResult`
+  per expected/actual tile (`ok`, `corrupt`, `missing`, `unexpected`,
+  `skipped_empty`) with per-tile NoData/elevation/error stats; `to_dict()`
+  includes them. Verify page defaults its filter to "Issues only" when issues
+  exist, otherwise "All tile records"; bounds copy uses the on-disk
+  `bounds.txt` text when available.
+
 ## Known gotchas / hints
 
+- Qt `QLabel` word-wrap + scroll areas: changing a multi-line label after the
+  page is shown can leave the group height stale (text clipped/overlapped) even
+  after `activate()` on the page layout. Use `gui/widgets/wrapping.relayout`
+  (recursively activates descendant layouts) and process events; Verify/Preview
+  and LiDAR result panels call it after dynamic text/result updates.
+- Offscreen GUI smoke scripts that trigger a failed run must suppress
+  `QMessageBox.warning` (modal dialogs block the script); the overflow preview
+  flow does this in its temporary driver. `QTimer.singleShot(0, scroll_into_view)`
+  brings the LiDAR tuning result panel into view after a sample run.
 - `heights.json` in `../test_run/` has a UTF-8 BOM; that's why `jsonio` reads
   with `utf-8-sig`. (We never write heights configs anyway.)
 - `process_pterodactyl_qet1.py` expects each source folder to contain a `.txt`
