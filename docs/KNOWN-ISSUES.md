@@ -14,10 +14,11 @@ Status legend: `[ ]` open · `[x]` fixed and verified.
 > the user on screen** in Windows light and dark mode ("everything looks right
 > to my eyes") and the boxes ticked. The user accepted the app as a whole
 > without walking `docs/gui-smoke.md` item by item (the checklist stays as a
-> reference/regression sheet). Follow-up feedback from the user is expected
-> later and will be logged as new items. Note: KI-15's real-`.las`/`.laz`-data
-> part is still untested because no real LiDAR dataset exists on this machine
-> (synthetic LAS/LAZ coverage is green).
+> reference/regression sheet). Follow-up feedback from the user was received
+> afterwards and is logged as **KI-19 … KI-23** (open, at the bottom of this
+> file). Note: KI-15's real-`.las`/`.laz`-data part is still untested because
+> no real LiDAR dataset exists on this machine (synthetic LAS/LAZ coverage is
+> green).
 
 ## Deferred issues (Stage 5 review round 2)
 
@@ -326,6 +327,90 @@ Status legend: `[ ]` open · `[x]` fixed and verified.
   verification later. Real dataset: full verify 29.4 s vs fast 5.4 s for 4703 tiles. Tests
   cover settings validation/round-trip, orchestrator modes, CLI flags, `check_source=False`,
   formatters and verify-page skip text.
+
+## Feedback after Stage 8 batch 2 verification (open — KI-19 … KI-23)
+
+Reported by the user after verifying Stage 8 batch 2 on screen (light + dark
+mode). Not yet triaged/implemented; numbers continue from KI-18.
+
+### [ ] KI-19 — Dataset maps are too small (squished vertically)
+- **Area:** every dataset map view — Step 2 "Source footprint map (WGS84)"
+  (`gui/widgets/source_footprint_panel.py` → `FootprintView`), Step 3
+  "Planned map (before run)" and the Preview page dataset map (`MapView` in
+  `gui/widgets/map_view.py`).
+- **Reported:** the Step 2 map is "really squished vertically"; the same size
+  problem applies to all things that show the dataset map.
+- **Expected:** larger, taller map views (a comfortable height for inspecting
+  footprints/tiles without feeling squeezed), applied consistently across every
+  page that shows a dataset map.
+- **Starting point (not investigated yet):** `MapView` hard-caps its height at
+  200–300 px (`setMinimumHeight(200)` / `setMaximumHeight(300)`) and
+  `FootprintView` at 170–200 px (`setMinimumHeight(170)` / `setMaximumHeight(200)`)
+  in `gui/widgets/map_view.py`; `zoom_page.py` also sets a 220 px minimum (the
+  `MapView` maximum still wins). Consider a larger minimum/preferred height
+  (stretch factor, height-for-width or splitter) instead of a hard 300 px cap.
+
+### [ ] KI-20 — Tile grid contrast on the light OSM basemap + basemap opacity slider
+- **Area:** basemap + tile-grid painting (`gui/widgets/map_canvas.py`,
+  `gui/widgets/map_view.py`), map controls on Step 2/3/Preview, possibly
+  Settings.
+- **Reported:** light status squares on a light OpenStreetMap background have
+  "horrible contrast". In other steps the squares turn darker (the user
+  presumed because those tiles are actually tiled/written). Also wanted: some
+  kind of **opacity slider** so the basemap isn't completely hidden.
+- **Expected:** tile/status colours and outlines stay clearly readable over
+  the light OSM raster (e.g. darker/more opaque fills, stronger cell outlines
+  or a translucent scrim under the grid) while keeping the basemap visible;
+  add a user-adjustable basemap opacity (and/or tile-overlay opacity) slider
+  on the map views or in Settings, persisted like `Settings.basemap_enabled`.
+  Attribution must remain visible.
+- **Starting point (not investigated yet):** basemap tiles are drawn first in
+  `MapCanvas._paint_basemap` with no opacity applied; `MapView.paint_overlay`
+  fills cells with `CELL_ALPHA = 205` over `STATUS_COLORS` (ready `#2f7fc1`,
+  planned `#3b6f9c`, empty `#94a3b8`, overflow/failed/missing) and uses a thin
+  dark `#0f172a` outline only when cells are ≥ 3 px. Opacity could be applied
+  via `painter.setOpacity(...)` while painting the basemap and/or the overlay.
+
+### [ ] KI-21 — Step 3: high zoom levels make the preview laggy or freeze the app
+- **Area:** Step 3 "Zoom & format" (`gui/pages/zoom_page.py`), planned-map
+  model (`pipeline/preview_stage.py`), `MapView` painting
+  (`gui/widgets/map_view.py`).
+- **Reported:** high levels of zoom create so many tiles in the preview that
+  the program becomes extremely laggy or freezes entirely.
+- **Expected:** changing zoom and panning/hovering the planned map stays
+  smooth at any zoom, even when the plan contains a huge number of tiles (no
+  freeze/stall). Options: avoid building one model entry per planned tile,
+  paint only visible cells from the tile-range math, aggregate/downsample when
+  cells are sub-pixel, and/or debounce or cheapen the Step 3 recompute.
+- **Starting point (not investigated yet):** `ZoomPage` rebuilds the planned
+  `DatasetPreviewModel` on every zoom change, and `MapView.paint_overlay`
+  loops over every `model.entries` item (one per planned tile), computing
+  `_tile_screen_rect` for each before the visibility test. `draw_grid` is
+  already disabled below 3 px per cell, but the per-entry loop still runs on
+  every repaint.
+
+### [ ] KI-22 — Verify report (Step 6): add a tile map and highlight rows on it
+- **Area:** `gui/pages/verify_page.py`, `gui/controllers/verify_controller.py`,
+  shared `MapView`.
+- **Reported:** it could be nice to have some kind of tile map on the Verify
+  report page as well; clicking a row in the per-tile browser should highlight
+  that tile on the map.
+- **Expected:** a dataset/tile map on the Verify page (per-tile status colours
+  for OK / corrupt / missing / unexpected / skipped-empty, pan/zoom + optional
+  basemap like the other maps) linked to the per-tile browser: selecting a row
+  highlights (and ideally brings into view) the matching tile cell on the map,
+  and clicking a tile on the map could select the matching row/filter.
+
+### [ ] KI-23 — Whole-app layout idea: map beside the controls
+- **Area:** overall wizard layout (`gui/main_window.py`, pages).
+- **Reported / idea:** "Maybe it's worth changing the layout of the whole app?
+  A map on the side with the controls on the other?"
+- **Expected / to discuss with the user:** explore a two-pane layout where the
+  current step's controls sit on one side and a persistent dataset map (or
+  preview) sits on the other, instead of the current single vertical scrolling
+  column. This is an exploratory design question — clarify scope, which pages
+  and expected window sizes with the user before implementing. Overlaps with
+  KI-19 (maps too short) and KI-22 (Verify map).
 
 ## Notes for the polishing pass
 - Reproduce with Windows dark mode enabled AND disabled; keep

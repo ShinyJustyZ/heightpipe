@@ -14,8 +14,9 @@
   notes and real-data PNG + QET1 QA / resume-after-kill are **user-verified**
   on screen in Windows light and dark mode ("everything looks right to my
   eyes"). All KI boxes in `docs/KNOWN-ISSUES.md` are ticked; the user accepted
-  the app without walking `docs/gui-smoke.md` item by item. The user has
-  **follow-up feedback coming later** (will be shared in a future session).
+  the app without walking `docs/gui-smoke.md` item by item. **Follow-up
+  feedback was received afterwards and logged as KI-19 … KI-23** in
+  `docs/KNOWN-ISSUES.md` (open, not yet implemented).
   Still optional/unverified: LiDAR on a real `.las`/`.laz` dataset (none on
   this machine), real runs of the optional CloudCompare/PDAL engines,
   XYZ/ASC/TIN inputs (future scope).
@@ -86,13 +87,19 @@
 
 ## Next task (start here)
 
-**No open stage tasks — Stage 8 is closed and all KI-1 … KI-18 boxes are
-ticked.** The user accepted the app on screen (light + dark mode) and said
-they will send **follow-up feedback later**. When it arrives:
+**Stage 8 is closed (KI-1 … KI-18 ticked). Next task: the user's follow-up
+feedback, logged as KI-19 … KI-23 in `docs/KNOWN-ISSUES.md`:**
 
-1. Record each item in `docs/KNOWN-ISSUES.md` as a new entry (KI-19 …) with
-   area, report and expected behaviour; implement in small modules with tests,
-   update docs, commit, and ask for on-screen verification as usual.
+1. Triage and implement the five open items in small modules with tests, update
+   docs, commit, and ask for on-screen verification as usual:
+   - **KI-19** — dataset maps too small / squished vertically (all map views).
+   - **KI-20** — tile-grid contrast on the light OSM basemap + basemap opacity
+     slider so the basemap is not completely hidden.
+   - **KI-21** — Step 3: high zoom levels make the preview laggy / freeze.
+   - **KI-22** — Verify report (Step 6): tile map + clicking a row highlights
+     the tile on the map.
+   - **KI-23** — exploratory whole-app layout idea (map beside the controls) —
+     clarify scope with the user before implementing; overlaps KI-19/KI-22.
 2. Optional / out-of-scope items that remain open:
    - No real `.las`/`.laz` dataset exists on this machine: ask the user for one
      to verify the LiDAR path on real data (synthetic LAS/LAZ coverage is green;
@@ -110,8 +117,20 @@ dark mode — "everything looks right to my eyes". The user did not walk
 `docs/gui-smoke.md` item by item. KI-9 … KI-18 ticked in
 `docs/KNOWN-ISSUES.md`; Stage 8 closed and the Stages 5–7 checkboxes in
 `PLAN.md` (plus the `Completed` list below) tidied — they had been signed off
-earlier but left unticked. The user has follow-up feedback to share later; no
-new items are logged yet.
+earlier but left unticked.
+
+**Follow-up feedback (after batch 2 verification, logged as KI-19 … KI-23):**
+- **KI-19:** Step 2 map is really squished vertically; the same map-size issue
+  applies to all dataset maps.
+- **KI-20:** light tile squares on a light OSM basemap have horrible contrast
+  (squares look darker in other steps, presumably because they are tiled); want
+  an opacity slider so the basemap isn't completely hidden.
+- **KI-21:** Step 3 — high zoom levels create so many tiles in the preview that
+  the app becomes extremely laggy or freezes entirely.
+- **KI-22:** Step 6 (Verify report) — maybe add a tile map there too; clicking a
+  row should highlight the tile on the map.
+- **KI-23:** idea for the whole-app layout — map on one side, controls on the
+  other (exploratory, clarify with the user).
 
 **Batch 2 implementation log (user-verified, see entry above):**
 

@@ -140,9 +140,11 @@ LAS/LAZ LiDAR; XYZ/ASC/TIN remain future work). Stage 8 polish — batch 1
 (KI-1 … KI-8) and batch 2 (KI-9 … KI-18: pre-run source footprint map, basemap,
 pan/zoom map, profile hover readout, sortable OK tiles, re-verify freeze fix,
 zstd hints, verification modes, group-box titles) — is user-verified in light
-and dark mode; all items in [`docs/KNOWN-ISSUES.md`](docs/KNOWN-ISSUES.md) are
-closed. See [`docs/STATUS.md`](docs/STATUS.md) for live details. The real
-provider dataset is tiled and verified in both formats (see below).
+and dark mode; all Stage 8 items (KI-1 … KI-18) in
+[`docs/KNOWN-ISSUES.md`](docs/KNOWN-ISSUES.md) are closed. Follow-up feedback
+from the user is logged as open items KI-19 … KI-23 in the same file. See
+[`docs/STATUS.md`](docs/STATUS.md) for live details. The real provider dataset
+is tiled and verified in both formats (see below).
 
 Known limitations: external CloudCompare/PDAL cloth-filter engines are optional
 and not installed on the development machine (classified LAS/LAZ works via

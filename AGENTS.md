@@ -17,13 +17,16 @@ plan with checkboxes.
   (all boxes ticked in `docs/KNOWN-ISSUES.md`), together with README/docs,
   packaging notes, robustness, performance pass and real-data PNG + QET1 QA.
   The user accepted the app without walking `docs/gui-smoke.md` item by item.
-- **Next task:** no open stage tasks. The user has **follow-up feedback
-  coming later** — when it arrives, log each item in `docs/KNOWN-ISSUES.md`
-  (KI-19 …), implement with tests, update docs, commit and ask for on-screen
-  verification (live details in `docs/STATUS.md`). Optional/unverified items
-  that remain: LiDAR on a real `.las`/`.laz` dataset (none on this machine
-  yet), real runs of optional CloudCompare/PDAL engines, XYZ/ASC/TIN inputs
-  (future scope).
+- **Next task:** implement the user's follow-up feedback logged as **KI-19 …
+  KI-23** in `docs/KNOWN-ISSUES.md` — KI-19 dataset maps too short/squished;
+  KI-20 tile-grid contrast on the light OSM basemap + basemap opacity slider;
+  KI-21 Step 3 high-zoom lag/freeze; KI-22 Verify-report tile map + row
+  highlight; KI-23 exploratory whole-app layout idea (map beside controls —
+  clarify scope with the user first). Triage, implement with tests, update
+  docs, commit and ask for on-screen verification (live details in
+  `docs/STATUS.md`). Optional/unverified items that remain: LiDAR on a real
+  `.las`/`.laz` dataset (none on this machine yet), real runs of optional
+  CloudCompare/PDAL engines, XYZ/ASC/TIN inputs (future scope).
 - **Workflow:** take the next unchecked task → implement in small modules →
   add tests → `python -m pytest -q` → commit (`Stage N: <summary>`) → tick the
   checkbox in `PLAN.md` and update `docs/STATUS.md`.
