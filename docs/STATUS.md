@@ -13,7 +13,8 @@
   verification modes) plus README/docs, robustness, performance pass, packaging
   notes and real-data PNG + QET1 QA / resume-after-kill are **user-verified**
   on screen in Windows light and dark mode ("everything looks right to my
-  eyes"). All KI boxes in `docs/KNOWN-ISSUES.md` are ticked; the user accepted
+  eyes"). All KI-1…KI-26 boxes are verified/closed (old entries compacted in
+  `docs/KNOWN-ISSUES.md`); open follow-ups are KI-27…KI-29. The user accepted
   the app without walking `docs/gui-smoke.md` item by item.
 - **Follow-up feedback (KI-19 … KI-23) — verified by the user on screen and
   ticked:** the two-pane map-on-the-side layout (KI-23, covering KI-19),
@@ -23,10 +24,11 @@
   good", zoom is fine, "everything else looks fine". **Follow-up feedback
   KI-24 … KI-26** in `docs/KNOWN-ISSUES.md` (tile overlay opacity slider,
   Run-step tile map + wording, Verify "Open output folder" button) was
-  **verified by the user on screen (light and dark mode) and ticked** — all
-  KI boxes are closed.
-  **GUI polish batch (style & clarity, pending user on-screen review):**
-  tinted `#F3F6FA` canvas + white `#E2E8F0` 8px cards, accent-blue primary /
+  **verified by the user on screen (light and dark mode) and ticked** —
+  KI-1…KI-26 are closed.
+  **GUI polish batch (style & clarity) — user-verified on screen**
+  ("Everything else looks fine"): tinted `#F3F6FA` canvas + white `#E2E8F0`
+  8px cards, accent-blue primary /
   subtle-border secondary buttons, 34px rounded inputs with blue focus border,
   slim blue-fill opacity sliders, custom splitter grip handle, top pill stepper
   replacing the bottom-left `Step X of 6` text, stat chips on Steps 2/3/4/6,
@@ -38,14 +40,17 @@
   elevation legend, tighter Preview spacing with verified scrollable profile
   chart, Settings short hints, and the Verify map caption skipped-empty double
   count fixed (1594 → 797). Offscreen screenshots reviewed at 1000×900 and
-  860×700 on the real `out/SampleProvider` output; awaiting user sign-off.
-  Still optional/unverified: LiDAR on a real `.las`/`.laz` dataset (none on
-  this machine), real runs of the optional CloudCompare/PDAL engines,
-  XYZ/ASC/TIN inputs (future scope).
-- **Last commit:** `GUI polish: tinted cards, stepper, stat chips, format
-  cards, pills` (pending user on-screen review; previous code commits:
-  `KI-24..KI-26: tile opacity, run map, open output folder` and
-  `GUI: basemap cache revalidation, clickable attribution, provider settings`).
+  860×700 on the real `out/SampleProvider` output; user verified the rest on
+  screen and supplied three follow-ups (saved as **KI-27 … KI-29**, not yet
+  implemented). Still optional/unverified: LiDAR on a real `.las`/`.laz`
+  dataset (none on this machine), real runs of the optional CloudCompare/PDAL
+  engines, XYZ/ASC/TIN inputs (future scope).
+- **Last commit:** `docs: close GUI polish batch, add KI-27..KI-29, trim known
+  issues` (GUI polish batch verified by the user; three new open KIs saved for
+  a future session). Previous code commits: `GUI polish: tinted cards, stepper,
+  stat chips, format cards, pills`, `KI-24..KI-26: tile opacity, run map, open
+  output folder` and `GUI: basemap cache revalidation, clickable attribution,
+  provider settings`.
 - **Code state:** Stage 0 core/config/util + Stage 1 `geo/` + Stage 2
   `formats/` + `tiling/` + Stage 3 `pipeline/` + Stage 4 `lidar/` + Stage 5
   GUI foundation + Stage 6 preview (`preview/colormap.py`, `hillshade.py`,
@@ -159,10 +164,23 @@
 
 ## Next task (start here)
 
-**All known issues (KI-1 … KI-26) are verified by the user and ticked; no open
-KI remains.** The **GUI polish batch** (see snapshot + D47) is implemented,
-tested and committed; **awaiting user on-screen review in Windows light and
-dark mode**.
+**GUI polish batch and all KI-1 … KI-26 are verified and closed.** The user
+then supplied three new follow-ups, saved in `docs/KNOWN-ISSUES.md` and
+**intentionally not started this session** — a fresh session should pick them
+up from there:
+- **KI-27:** Settings output-format combo / menu popups show a strange empty
+  entry / large bottom margin (most popups; minimal on header menu entries).
+- **KI-28:** integer spin-box arrow boxes collide with the blue focus border;
+  wanted: square right side of the field, arrow boxes flush right with only
+  their outer corner rounded (up = top-right, down = bottom-right).
+- **KI-29:** clarify PNG vs QET1, make QET1 an advanced option hidden by
+  default behind a Settings opt-in, remove all QET1 relics in PNG-only mode;
+  PNG = natively supported by T+-/standard tools, QET1 = custom loader bundled
+  in Shiny's custom T+- builds (not on official T+- builds); future formats
+  expected beyond QET1/PNG.
+
+`docs/KNOWN-ISSUES.md` was trimmed: KI-1 … KI-26 are kept only as a compact
+archive list above the open items.
 
 Optional / out-of-scope items that remain open:
 - No real `.las`/`.laz` dataset exists on this machine: ask the user for one
@@ -176,10 +194,19 @@ Optional / out-of-scope items that remain open:
   (ignored by resume).
 - `verify_page.py`/`inspect_page.py` exceed the soft ~300-line guideline.
 
-### GUI polish batch (style & clarity — implemented, awaiting user review)
+### GUI polish batch (style & clarity — verified by user)
 
 Requested in one batch after KI-26; user allowed hex codes to be interpreted
 loosely and asked for judgement where component names were approximate.
+**User verification:** "Everything else looks fine" — the batch is accepted
+and closed. Three follow-ups from the review were logged in
+`docs/KNOWN-ISSUES.md` as KI-27 (combo/menu popup empty entry/bottom margin,
+Settings output format worst), KI-28 (spin-box arrow boxes vs blue focus
+border; square right side + outer-corner-only rounded arrow boxes) and KI-29
+(QET1 hidden-by-default advanced option + PNG-native vs custom-loader wording
++ no QET1 relics in PNG-only mode). They were **not** worked on in the
+verification session by explicit request; `docs/KNOWN-ISSUES.md` old closed
+entries KI-1 … KI-26 were trimmed to a compact archive list.
 
 - **Look & feel:** QSS rewritten (`gui/theme.py`): `#F3F6FA` canvas, white cards
   (`#E2E8F0` border, 8px radius), `#1D63B8` primary / subtle-border secondary
@@ -212,8 +239,8 @@ loosely and asked for judgement where component names were approximate.
   1 skipped**; `ruff check` + `ruff format --check` clean). Offscreen
   screenshots at 1000×900 and 860×700 using the real `out/SampleProvider`
   output verified all pages (stepper, chips, pills, cards, preview
-  legend/chart, settings). Awaiting the user's on-screen review before marking
-  the batch done.
+  legend/chart, settings). User verified the batch on screen ("Everything else
+  looks fine") — closed; follow-ups KI-27 … KI-29 saved, not worked on.
 
 ### Follow-up feedback implementation log (KI-24 … KI-26, verified by user)
 
