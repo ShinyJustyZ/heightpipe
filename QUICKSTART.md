@@ -4,6 +4,11 @@ HeightPipe turns elevation rasters (GeoTIFF/IMG) or classified LiDAR (LAS/LAZ)
 into terrain tiles and a `bounds.txt` file for Terra++ / TerraPlusMinus
 custom terrain datasets.
 
+> **Development preview:** HeightPipe is still under development. Some parts —
+> especially real-world `.laz` LiDAR data — have not been fully tested, and the
+> generated tiles have not been tested in-game with Terra++ / TerraPlusMinus.
+> Test on copies/backups first.
+
 ## Option A — Packaged Windows app (no Python setup)
 
 Download the latest **`HeightPipe-windows-x64.zip`** from the

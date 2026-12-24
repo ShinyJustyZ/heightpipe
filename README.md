@@ -13,6 +13,24 @@ built on the same Python core.
 - **Safe by design:** source files are never modified, and only tiles and
   `bounds.txt` are written — no server or terrain config files are touched.
 
+## Project status — under development
+
+> **HeightPipe is still under active development.** Features, CLI flags,
+> settings and output details may change between releases, and some parts have
+> not been fully tested yet. In particular:
+>
+> - **Real-world `.laz` / `.las` LiDAR data has not been fully tested.** The
+>   LiDAR path is covered mainly by synthetic classified LAS/LAZ tests; optional
+>   external cloth-filter engines (CloudCompare / PDAL) and real-world LAZ
+>   datasets still need more validation.
+> - **Generated tiles have not been tested in-game** with Terra++ /
+>   TerraPlusMinus / TerraPlusPlus. Please verify the output in your terrain
+>   client before relying on it on a live server.
+> - XYZ/ASC/TIN inputs, large-production workflows and some edge cases remain
+>   untested or unimplemented.
+>
+> Test on copies/backups first, and please report bugs or unexpected results.
+
 **New here?** Follow the step-by-step [Quick Start guide](QUICKSTART.md) —
 including double-click launchers for Windows and how to build a standalone
 `HeightPipe.exe`. Prebuilt Windows packages are published on the
