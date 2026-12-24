@@ -69,16 +69,17 @@
   chart, Settings short hints, and the Verify map caption skipped-empty double
   count fixed (1594 → 797). Offscreen screenshots reviewed at 1000×900 and
   860×700 on the real `out/SampleProvider` output; user verified the rest on
-  screen and supplied three follow-ups (saved as **KI-27 … KI-29**, not yet
-  implemented). Still optional/unverified: LiDAR on a real `.las`/`.laz`
+  screen and supplied three follow-ups (saved as **KI-27 … KI-29**; now
+  implemented in `7667640`, awaiting user on-screen verification in light and
+  dark mode). Still optional/unverified: LiDAR on a real `.las`/`.laz`
   dataset (none on this machine), real runs of the optional CloudCompare/PDAL
   engines, XYZ/ASC/TIN inputs (future scope).
-- **Last commit:** `docs: close GUI polish batch, add KI-27..KI-29, trim known
-  issues` (GUI polish batch verified by the user; three new open KIs saved for
-  a future session). Previous code commits: `GUI polish: tinted cards, stepper,
-  stat chips, format cards, pills`, `KI-24..KI-26: tile opacity, run map, open
-  output folder` and `GUI: basemap cache revalidation, clickable attribution,
-  provider settings`.
+- **Last commit:** `KI-27..KI-29: popup sizing, spin boxes, advanced QET1
+  opt-in` (code + tests + docs). Previous commits: `docs: close GUI polish
+  batch, add KI-27..KI-29, trim known issues`, `GUI polish: tinted cards,
+  stepper, stat chips, format cards, pills`, `KI-24..KI-26: tile opacity, run
+  map, open output folder` and `GUI: basemap cache revalidation, clickable
+  attribution, provider settings`.
 - **Code state:** Stage 0 core/config/util + Stage 1 `geo/` + Stage 2
   `formats/` + `tiling/` + Stage 3 `pipeline/` + Stage 4 `lidar/` + Stage 5
   GUI foundation + Stage 6 preview (`preview/colormap.py`, `hillshade.py`,
