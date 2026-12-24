@@ -9,14 +9,13 @@ a regression note to `docs/STATUS.md`).
 
 Status legend: `[ ]` open · `[x]` fixed and verified.
 
-> **Stage 8 batch 1 status (KI-1 … KI-8):** fixes are implemented and pass
-> automated + offscreen checks; boxes stay `[ ]` until the user verifies them
-> on-screen in both Windows light and dark mode (see `docs/gui-smoke.md` →
-> "Stage 8 batch 1 verification"). Details: `docs/STATUS.md` (Stage 8 log).
+> **Stage 8 batch 1 status (KI-1 … KI-8):** fixed and verified by the user
+> ("they all work nicely"). **Batch 2 (KI-9 … KI-18)** is the remaining open
+> work; items are ticked only after user verification.
 
 ## Deferred issues (Stage 5 review round 2)
 
-### KI-1 — Windows dark mode: combo-box popups are black-on-black
+### [x] KI-1 — Windows dark mode: combo-box popups are black-on-black
 - **Area:** Settings dialog (Output format, Tile resampling), any `QComboBox`
   popup; also re-check `QMenu`, `QToolTip`, `QMessageBox`, scrollbars and
   disabled controls in Windows dark mode.
@@ -37,7 +36,7 @@ Status legend: `[ ]` open · `[x]` fixed and verified.
   Treat the theme/palette fix as an app-wide pass, not only the Settings
   dialog.
 
-### KI-2 — Spin-box up/down arrows render as black squares
+### [x] KI-2 — Spin-box up/down arrows render as black squares
 - **Area:** all integer spin boxes (zoom level, QET1 scale, zstd level, worker
   processes, cell size double spin); Step 2/3/Settings.
 - **Reported:** the up/down arrows on the side are black squares instead of
@@ -49,7 +48,7 @@ Status legend: `[ ]` open · `[x]` fixed and verified.
   its own arrows (with light/dark-aware colors). Check enabled and disabled
   states.
 
-### KI-3 — Step 2: inspecting state is not noticeable enough
+### [x] KI-3 — Step 2: inspecting state is not noticeable enough
 - **Area:** `gui/pages/inspect_page.py` (inspection of the source folder).
 - **Reported:** while the dataset is being inspected, there should be a more
   noticeable text/progress bar or similar indicator that inspection is
@@ -61,7 +60,7 @@ Status legend: `[ ]` open · `[x]` fixed and verified.
   and progress text per file if feasible (optionally emit progress events from
   `inspect_task`).
 
-### KI-4 — Step 2: "Heights are in feet" checkbox is invisible unless checked
+### [x] KI-4 — Step 2: "Heights are in feet" checkbox is invisible unless checked
 - **Area:** Step 2 · One-click fixes · `QCheckBox` "Heights are in feet →
   metres (× 0.3048)".
 - **Reported:** the checkbox indicator is completely invisible in the
@@ -70,7 +69,7 @@ Status legend: `[ ]` open · `[x]` fixed and verified.
   light and dark mode (style `QCheckBox::indicator` explicitly or fix the
   palette/stylesheet interaction with Fusion).
 
-### KI-5 — Step 2: "One-click fixes" is confusing
+### [x] KI-5 — Step 2: "One-click fixes" is confusing
 - **Area:** Step 2 · Inspect & fixes page wording/structure.
 - **Reported:** as a user it is unclear what to do in the "One-click fixes
   (applied to working copies)" section — it looks like required input rather
@@ -82,7 +81,7 @@ Status legend: `[ ]` open · `[x]` fixed and verified.
   by default, and/or present detected issues with explicit suggested actions
   (Apply EPSG / Use -32768) and a clear "Prepare DEM" primary action.
 
-### KI-6 — Step 3: PNG/QET1 radio dots invisible when unchecked
+### [x] KI-6 — Step 3: PNG/QET1 radio dots invisible when unchecked
 - **Area:** `gui/pages/zoom_page.py` · `QRadioButton` png_radio/qet1_radio.
 - **Reported:** the radio indicator dots for choosing PNG or QET1 are
   invisible except for the checked one.
@@ -90,7 +89,7 @@ Status legend: `[ ]` open · `[x]` fixed and verified.
   in both OS modes (style `QRadioButton::indicator` explicitly or fix the
   style/palette interaction, same root cause likely as KI-4).
 
-### KI-7 — Step 4: unclear difference between "Start" and "Resume"
+### [x] KI-7 — Step 4: unclear difference between "Start" and "Resume"
 - **Area:** `gui/pages/run_page.py` buttons/tooltips/copy.
 - **Reported:** it is unclear what the difference is between "Start" and
   "Resume (skip valid tiles)".
@@ -101,7 +100,7 @@ Status legend: `[ ]` open · `[x]` fixed and verified.
   Resume until a previous run exists for this output. Align wording with the
   CLI (`resume` = skip valid existing tiles, never trust existence alone).
 
-### KI-8 — Step 4: more debug detail/logging, especially during verification
+### [x] KI-8 — Step 4: more debug detail/logging, especially during verification
 - **Area:** `pipeline/verify_stage.py` / orchestrator / `gui/pages/run_page.py`
   log pane (partly core, not only GUI).
 - **Reported:** more debug logs would be welcome in Step 4; the verify step
@@ -116,7 +115,7 @@ Status legend: `[ ]` open · `[x]` fixed and verified.
 
 ## Deferred issues (Stage 6–7 review)
 
-### KI-9 — Map: show the bounding box of the read source tiles before processing
+### [ ] KI-9 — Map: show the bounding box of the read source tiles before processing
 - **Area:** dataset/preview map widgets (before a run starts; also check the
   Step 6 maps).
 - **Reported:** it would be great if a map displayed the bounding box before
@@ -125,7 +124,7 @@ Status legend: `[ ]` open · `[x]` fixed and verified.
   extents if available) on the preview map before processing, clearly labelled
   with the bounds, so a wrong/missing tile is obvious up front.
 
-### KI-10 — All maps should have some kind of basemap
+### [ ] KI-10 — All maps should have some kind of basemap
 - **Area:** every map view in the GUI (dataset preview map, Step 6 maps,
   cross-section/profile map).
 - **Reported:** it would be amazing for all the maps to have some kind of
@@ -134,7 +133,7 @@ Status legend: `[ ]` open · `[x]` fixed and verified.
   offline-friendly alternative) with proper attribution, zoom/pan support, and
   a graceful no-network fallback (plain grid/background) when offline.
 
-### KI-11 — Top dataset map: allow zooming or combine the maps
+### [ ] KI-11 — Top dataset map: allow zooming or combine the maps
 - **Area:** Step 6 maps (top dataset map + the second/comparison map).
 - **Reported:** it would be very nice to be able to zoom into the top dataset
   map as well — or, if possible, combine both maps somehow.
@@ -142,7 +141,7 @@ Status legend: `[ ]` open · `[x]` fixed and verified.
   combined map view with both datasets (overlay/toggle/layer switch) while
   keeping the side-by-side comparison usable.
 
-### KI-12 — Cross-section profile: hover readout on chart and map
+### [ ] KI-12 — Cross-section profile: hover readout on chart and map
 - **Area:** cross-section profile chart and its linked map view.
 - **Reported:** when hovering in the cross-section profile, it should display
   the point on the map and also the height at that hover point.
@@ -150,14 +149,14 @@ Status legend: `[ ]` open · `[x]` fixed and verified.
   synchronised point marker on the map, and a tooltip/readout with the
   elevation (and distance/coordinate if available).
 
-### KI-13 — Step 6: allow sorting by "OK" tiles
+### [ ] KI-13 — Step 6: allow sorting by "OK" tiles
 - **Area:** Step 6 results table/list (verify/summary view).
 - **Reported:** in Step 6 it would be nice to be able to sort by "ok" tiles as
   well.
 - **Expected:** make the OK tile count column sortable like the existing
   columns (and keep the sort stable/ascending-descending consistent).
 
-### KI-14 — Step 6: pressing Verify again freezes the app
+### [ ] KI-14 - Step 6: pressing Verify again freezes the app
 - **Area:** Step 6 "Verify again" action / verification worker + progress
   handling in the GUI.
 - **Reported:** pressing verify again seems to start the progress bar, but
@@ -165,13 +164,17 @@ Status legend: `[ ]` open · `[x]` fixed and verified.
   reports "not responding". Task manager shows the app at 8.2% CPU, ~130 MB
   memory stable, 0 MB/s disk. Repro: verify once successfully, then press
   Verify again.
+- **Also reported (Stage 8 batch 1 verification):** after repeating
+  verification reaches **100%**, the application freezes completely (even
+  though the progress bar completes). Must be fixed and verified with a
+  repeated verification on the real dataset.
 - **Expected:** re-running verification must stay off the GUI thread, cleanly
   finish/cancel any previous worker, and not deadlock/queue another worker or
   flood signals. The app must remain responsive with progress and logs
   updating; check for blocking joins/locks or missing thread cleanup on
   re-verify and add a regression test / manual re-verify smoke step.
 
-### KI-15 — LiDAR data has not been tested yet on real datasets
+### [ ] KI-15 — LiDAR data has not been tested yet on real datasets
 - **Area:** LiDAR pipeline (`lidar/` discovery, classification, CloudCompare/
   PDAL hooks, rasterisation, tuning; CLI and GUI).
 - **Reported:** LiDAR data has not been tested yet on real datasets.
@@ -180,6 +183,38 @@ Status legend: `[ ]` open · `[x]` fixed and verified.
   CloudCompare/PDAL), verify the rasterised DEM, tiling output and bounds
   against a known-good reference, and record the results/limitations in
   `docs/STATUS.md`.
+
+## Deferred issues (Stage 8 batch 1 verification)
+
+### [ ] KI-16 — Group-box header names clip into the box border
+- **Area:** every `QGroupBox` heading (e.g. Step 3 "Zoom", "Plan estimate",
+  "Output format", "Output layout", and the other wizard pages/dialogs).
+- **Reported:** group-box titles sit partly over/clipped by the top border line
+  instead of fitting cleanly.
+- **Expected:** group-box title text fully legible and visually placed either
+  inside the box header area or cleanly above the border (adjust
+  `margin-top` / `QGroupBox::title` `subcontrol-position` / background so the
+  text does not collide with the border), verified in light and dark mode.
+
+### [ ] KI-17 — Explain "zstd level" and recommended values
+- **Area:** Settings dialog (`QET1 zstd compression level`) and Step 3 zoom
+  page (QET1 `zstd level` spin box); optionally CLI help.
+- **Reported:** it is unclear what "zstd level" means or which values are
+  recommended.
+- **Expected:** an inline hint/tooltip explaining what the zstd level controls
+  (compression ratio vs speed; tile precision/elevation accuracy is unchanged),
+  the allowed range, the default, and rough recommendations (e.g. lower =
+  faster / larger files, default balanced; higher = slower / smaller files).
+
+### [ ] KI-18 — Verification in Step 4: explain and allow faster/skip mode
+- **Area:** Step 4 run/verify behaviour, Settings/CLI options, docs.
+- **Reported:** it needs to be verified how the automatic verification in
+  Step 4 works; add an option to reduce or skip it.
+- **Expected:** document what post-run verification does (bounds, layout,
+  tile decode/NoData, optional per-tile source-error sampling) and add a
+  clear user option (default unchanged/full) to run a lighter/faster
+  verification or skip the automatic post-run verification entirely, with
+  the Verify page still able to verify later. Update tests/CLI/GUI docs.
 
 ## Notes for the polishing pass
 - Reproduce with Windows dark mode enabled AND disabled; keep

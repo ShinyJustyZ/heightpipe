@@ -7,11 +7,13 @@
 
 - **Phase:** Stages 0–4 complete; Stage 5 GUI foundation round 1 fixes applied;
   Stages 6–7 built and mostly signed off (user: "They work" — remaining review
-  items are logged as KI-9 … KI-15 in `docs/KNOWN-ISSUES.md`). **Stage 8 in
-  progress:** batch 1 (KI-1 … KI-8) implemented and awaiting user verification
-  in Windows light + dark mode; batch 2 (KI-9 … KI-15 + docs/packaging/
-  robustness/performance/QA) follows after batch 1 verification. PLAN boxes
-  for Stages 5–7 stay unchecked until the user confirms sign-off.
+  items are logged in `docs/KNOWN-ISSUES.md`). **Stage 8 in progress:** batch 1
+  (KI-1 … KI-8) is **user-verified and ticked**; the user added KI-16 (group-box
+  title clipping), KI-17 (zstd level explanation) and KI-18 (verification
+  reduce/skip option) and reported that repeated verification freezes at 100%
+  (added to KI-14). Batch 2 covers KI-9 … KI-18 + the remaining Stage 8
+  deliverables (docs/packaging/robustness/performance/QA), delegated to a
+  subagent, then user verification.
 - **Last commit:** `Stage 6-7: preview/map pages, verify browser and LiDAR tuning`.
 - **Code state:** Stage 0 core/config/util + Stage 1 `geo/` + Stage 2
   `formats/` + `tiling/` + Stage 3 `pipeline/` + Stage 4 `lidar/` + Stage 5
@@ -58,27 +60,30 @@
 
 ## Next task (start here)
 
-**Stage 8 batch 1 implemented — waiting for the user to verify KI-1 … KI-8**
-(see `docs/gui-smoke.md` → "Stage 8 batch 1 verification" and
-`docs/KNOWN-ISSUES.md`):
+**Stage 8 batch 1 is user-verified (KI-1 … KI-8 ticked). Batch 2 has been
+delegated to a subagent** (KI-9 … KI-15 + newly reported KI-16 … KI-18 plus
+the remaining Stage 8 deliverables: README quickstart / PNG-vs-QET1 notes,
+robust error/edge cases, real-dataset performance pass, packaging notes +
+release checklist, real-country QA and PNG + QET1 smoke). After the subagent
+returns its recap:
 
-1. Launch `.venv\Scripts\python.exe -m heightpipe` in Windows light **and**
-   dark mode and check KI-1 … KI-8 (theme/popups app-wide, spin arrows,
-   Step 2 inspecting indicator, feet checkbox, optional-fixes wording/rows,
-   PNG/QET1 radio indicators, Start vs Resume, verify logs/progress + Debug
-   log checkbox).
-2. Apply any feedback, then tick KI-1 … KI-8 in `docs/KNOWN-ISSUES.md` after
-   the user confirms both modes.
-3. **Batch 2 (after batch 1 sign-off):** KI-9 … KI-15 (pre-run source bounds
-   map, basemap, top-map zoom/combine, profile hover readout, sort OK tiles,
-   re-Verify freeze, real LiDAR testing) plus the remaining Stage 8
-   deliverables (README quickstart / PNG-vs-QET1 notes, robust error/edge-case
-   pass, real-dataset performance pass, packaging notes + release checklist,
-   real-country QA, rerun PNG + QET1 smoke).
-4. Note: external CloudCompare/PDAL CSF engines are still not installed on
+1. Ask the user to verify KI-9 … KI-18 in both light and dark mode (extend
+   `docs/gui-smoke.md` with a batch 2 checklist if the subagent has not yet).
+2. Apply feedback, tick the corresponding `docs/KNOWN-ISSUES.md` boxes only
+   after user verification, then finish the remaining Stage 8 doc/QA items.
+3. Note: external CloudCompare/PDAL CSF engines are still not installed on
    this machine; real classified LiDAR tuning works via `laspy` (verified in
    offscreen smoke), while external tuning is covered by fake-backend tests
    and shows a readable "not installed" error in the GUI.
+
+### Stage 8 review feedback log
+
+**Batch 1 user verification:** all KI-1 … KI-8 fixes confirmed working
+("they all work nicely"); KI-1 … KI-8 ticked in `docs/KNOWN-ISSUES.md`. New
+requests added to that file: KI-16 (group-box titles clipping into the border),
+KI-17 (explain zstd level + recommended values), KI-18 (explain Step 4
+verification and add option to reduce/skip it); KI-14 updated with the
+"freezes completely after repeated verification reaches 100%" report.
 
 ### Stage 5 review feedback log
 
