@@ -12,14 +12,17 @@ plan with checkboxes.
   web-mercator elevation tiles (Terrarium PNG by default, QET1 opt-in) plus a
   `bounds.txt` file for Terra++ / TerraPlusMinus custom terrain datasets.
 - **Current state:** Stages 0–4 (headless core/CLI) are complete; the GUI is
-  built through Stage 7 (Stage 5 foundation + round 1 fixes, Stage 6 preview/
-  map, Stage 7 verify browser + LiDAR tuning) and **awaits user review/sign-off**
-  (Stage 5 boxes + Stage 6–7 boxes remain unchecked until feedback is
-  addressed). Stage 8 polish/packaging has not started; KI-1 … KI-8 in
-  `docs/KNOWN-ISSUES.md` are deliberately deferred to Stage 8.
-- **Next task:** get user review for Stages 5–7 using `docs/gui-smoke.md`,
-  apply feedback, tick PLAN boxes, then proceed to Stage 8 only with the
-  user's go-ahead (live details in `docs/STATUS.md`).
+  built through Stage 7 (signed off, remaining polish tracked in
+  `docs/KNOWN-ISSUES.md`). Stage 8 batch 1 (KI-1 … KI-8) is user-verified and
+  ticked; Stage 8 batch 2 (KI-9 … KI-18 — footprint map, basemap, zoomable
+  map, profile hover sync, sortable OK tiles, re-verify freeze fix, zstd hint,
+  verification modes, group-box titles) plus README/packaging/robustness/
+  performance/real-data QA are implemented and **awaiting user verification**
+  of KI-9 … KI-18 in light + dark mode.
+- **Next task:** get user verification of Stage 8 batch 2 using
+  `docs/gui-smoke.md` → "Stage 8 batch 2 verification", apply feedback, tick
+  the KI-9 … KI-18 boxes, then close Stage 8 (live details in
+  `docs/STATUS.md`). No real `.las`/`.laz` dataset exists on this machine yet.
 - **Workflow:** take the next unchecked task → implement in small modules →
   add tests → `python -m pytest -q` → commit (`Stage N: <summary>`) → tick the
   checkbox in `PLAN.md` and update `docs/STATUS.md`.

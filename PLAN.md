@@ -269,22 +269,30 @@ logic separated from widgets and tested.
 
 ## Stage 8 — Polish, docs, packaging
 
+> **Status:** batch 1 (KI-1 … KI-8) fixed and **user-verified** (boxes ticked
+> in `docs/KNOWN-ISSUES.md`). Batch 2 (KI-9 … KI-18) and the remaining
+> deliverables below are implemented and automated/offscreen-verified; **user
+> verification of KI-9 … KI-18 in light + dark mode is pending** (checklist:
+> `docs/gui-smoke.md`), so those KNOWN-ISSUES boxes stay open until confirmed.
+
 **Deliverables**
-- [ ] GUI polish pass: fix deferred issues KI-1 … KI-8 from
+- [x] GUI polish pass: fix deferred issues KI-1 … KI-8 from
   `docs/KNOWN-ISSUES.md` (Windows light + dark mode palettes/popups, proper
   spin-box arrows, inspect-busy indicator, visible checkbox/radio indicators,
   clearer "One-click fixes" guidance, clarify Start vs Resume, more debug
   logs/progress during verification). Verify each in both OS modes; tick the
   boxes in `docs/KNOWN-ISSUES.md`.
-- [ ] User docs (`README.md` quickstart, PNG vs QET1 notes).
-- [ ] Robust errors/edge cases: long paths, read-only output, interrupted
+- [x] User docs (`README.md` quickstart, PNG vs QET1 notes).
+- [x] Robust errors/edge cases: long paths, read-only output, interrupted
   writes, corrupt sources, huge elevation ranges, missing GDAL.
-- [ ] Performance pass measured on a real dataset (worker defaults, GDAL
+- [x] Performance pass measured on a real dataset (worker defaults, GDAL
   cache, batching, per-tile reads).
-- [ ] Packaging notes (conda env / PyInstaller) + release checklist.
-- [ ] Final QA on one real country dataset in both formats.
-- [ ] Rerun the real-data smoke test (`../sample_provider_dataset_tiff`) and
+- [x] Packaging notes (conda env / PyInstaller) + release checklist.
+- [x] Final QA on one real country dataset in both formats.
+- [x] Rerun the real-data smoke test (`../sample_provider_dataset_tiff`) and
   record results in `docs/STATUS.md`.
+- [ ] Stage 8 batch 2 user verification (KI-9 … KI-18 on screen in light and
+  dark mode) — pending; tick `docs/KNOWN-ISSUES.md` KI-9 … KI-18 afterwards.
 
 **Acceptance:** fresh environment installs/runs from README; real dataset
 tiles + bounds accepted by the downstream processor; resume after kill works.

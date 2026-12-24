@@ -10,8 +10,10 @@ a regression note to `docs/STATUS.md`).
 Status legend: `[ ]` open · `[x]` fixed and verified.
 
 > **Stage 8 batch 1 status (KI-1 … KI-8):** fixed and verified by the user
-> ("they all work nicely"). **Batch 2 (KI-9 … KI-18)** is the remaining open
-> work; items are ticked only after user verification.
+> ("they all work nicely"). **Stage 8 batch 2 (KI-9 … KI-18):** implemented in
+> Stage 8 batch 2 — **awaiting user verification**; the boxes stay unticked
+> until the user verifies each item in light and dark mode (checklist:
+> `docs/gui-smoke.md` → "Stage 8 batch 2 verification").
 
 ## Deferred issues (Stage 5 review round 2)
 
@@ -123,6 +125,17 @@ Status legend: `[ ]` open · `[x]` fixed and verified.
 - **Expected:** draw the source dataset footprint/bounding box (and per-tile
   extents if available) on the preview map before processing, clearly labelled
   with the bounds, so a wrong/missing tile is obvious up front.
+- **Implementation note (Stage 8 batch 2 — implemented, awaiting user verification):**
+  `pipeline/source_footprint.py` computes per-file WGS84 footprints from the inspected raster
+  extents (`RasterInfo.extent`, now captured during inspection) and LiDAR extents (reprojected
+  via `geo.crs.transform_bounds`, EPSG:4326 passed through). Step 2 shows a compact "Source
+  footprint map (WGS84)" panel (`gui/widgets/source_footprint_panel.py` + `FootprintView`) with
+  per-file labelled boxes, the combined bounds caption and hover tooltips. Step 3 adds a
+  "Planned map (before run)" group (`MapView` in planned mode) drawing the planned tile grid,
+  the dataset bounds (gold), the source footprints (dashed cyan/violet) and a caption with
+  zoom, tile count and `Bounds (WGS84): …`. The Preview map draws the same footprints and its
+  own labelled bounds line. A file without a usable CRS cannot be reprojected and is skipped;
+  when nothing can be drawn the map falls back to the prepared DEM bounds.
 
 ### [ ] KI-10 — All maps should have some kind of basemap
 - **Area:** every map view in the GUI (dataset preview map, Step 6 maps,
@@ -132,6 +145,19 @@ Status legend: `[ ]` open · `[x]` fixed and verified.
 - **Expected:** an optional/toggleable basemap layer (OSM/topo-style or an
   offline-friendly alternative) with proper attribution, zoom/pan support, and
   a graceful no-network fallback (plain grid/background) when offline.
+- **Implementation note (Stage 8 batch 2 — implemented, awaiting user verification):**
+  optional OpenStreetMap raster basemap layer on all map views (`MapCanvas` →
+  `MapView`/`FootprintView`): pure slippy-map math in `gui/basemap.py` (Web-Mercator world
+  coordinates, tile zoom/URL/cache-path/visible-tile helpers, `ViewTransform`),
+  `BasemapTileStore` in `gui/widgets/basemap_store.py` fetches tiles asynchronously via
+  `QNetworkAccessManager` (User-Agent header, redirect policy), caches them on disk under
+  `<config_dir>/basemap_cache/<z>/<x>/<y>.png` and loads cached tiles synchronously. Tile
+  errors are swallowed; after 3 network failures the store switches to offline mode and every
+  map keeps working with a plain dark grid fallback (`Basemap offline — plain grid fallback`
+  caption). Proper attribution (`© OpenStreetMap contributors`) is painted whenever the layer
+  is enabled. Toggleable per map page ("Basemap (OpenStreetMap)" checkbox) and in Settings
+  (`Settings.basemap_enabled`, persisted); `HEIGHTPIPE_BASEMAP=off` disables fetching entirely.
+  Unit tests cover the pure math and the offline/disk-cache path; no test touches the network.
 
 ### [ ] KI-11 — Top dataset map: allow zooming or combine the maps
 - **Area:** Step 6 maps (top dataset map + the second/comparison map).
@@ -140,6 +166,13 @@ Status legend: `[ ]` open · `[x]` fixed and verified.
 - **Expected:** enable pan/zoom on the top dataset map, or offer a single
   combined map view with both datasets (overlay/toggle/layer switch) while
   keeping the side-by-side comparison usable.
+- **Implementation note (Stage 8 batch 2 — implemented, awaiting user verification):**
+  chose pan/zoom on the dataset map rather than merging it with the tile preview. `MapView`
+  now derives from `MapCanvas`: mouse wheel zooms around the cursor, dragging (any button)
+  pans, a plain left click still selects a tile, `R` / "Reset map view (R)" fits the plan
+  again, and tooltips follow the tile under the cursor. The tile preview panel below stays a
+  separate `TileView` so the side-by-side grid-vs-tile comparison keeps working; clicking a
+  cell on the map selects/highlights it in both views.
 
 ### [ ] KI-12 — Cross-section profile: hover readout on chart and map
 - **Area:** cross-section profile chart and its linked map view.
@@ -148,6 +181,15 @@ Status legend: `[ ]` open · `[x]` fixed and verified.
 - **Expected:** hover over the profile shows a marker/vertical guide, a
   synchronised point marker on the map, and a tooltip/readout with the
   elevation (and distance/coordinate if available).
+- **Implementation note (Stage 8 batch 2 — implemented, awaiting user verification):**
+  `preview/profile.py` adds `sample_at_distance(profile, distance_m)` (interpolates elevation
+  and image-space col/row; NoData stays NoData). `ProfileChart` tracks the mouse, emits
+  `hovered(distance_m)` / `hovered(None)` on leave, and paints a dashed vertical guide,
+  elevation dot(s) and an in-chart readout box (`12.34 m` + each series' elevation/NoData).
+  `TileView.set_hover_point((col, row))` draws a synced orange marker on the tile image. The
+  Preview page connects the chart to a readout label and the synced `TileView` marker; the
+  LiDAR tuning before/after panel (`TuningResultPanel`) reuses the same chart and marks the
+  hovered point on both hillshade views with a before/after readout.
 
 ### [ ] KI-13 — Step 6: allow sorting by "OK" tiles
 - **Area:** Step 6 results table/list (verify/summary view).
@@ -155,6 +197,15 @@ Status legend: `[ ]` open · `[x]` fixed and verified.
   well.
 - **Expected:** make the OK tile count column sortable like the existing
   columns (and keep the sort stable/ascending-descending consistent).
+- **Implementation note (Stage 8 batch 2 — implemented, awaiting user verification):**
+  the Verify report per-tile browser (`gui/pages/verify_page.py`) is now sortable by clicking
+  any column header (tile path, status, source error, QET1 grid error, NoData %, elevation
+  range, details); clicking the same header again reverses the direction and the sort
+  indicator follows. Pure logic in `gui/controllers/verify_controller.py`:
+  `sort_browser_rows(rows, column, descending=False)` (stable, missing numeric values always
+  last, status rank puts **OK tiles first** on ascending), `status_rank`, `ok_tile_count`,
+  plus an "OK tiles only" filter entry and an `OK N` count in the report summary. The status
+  column renders `OK` and the table hint explains the sorting/filtering.
 
 ### [ ] KI-14 - Step 6: pressing Verify again freezes the app
 - **Area:** Step 6 "Verify again" action / verification worker + progress
@@ -173,6 +224,22 @@ Status legend: `[ ]` open · `[x]` fixed and verified.
   flood signals. The app must remain responsive with progress and logs
   updating; check for blocking joins/locks or missing thread cleanup on
   re-verify and add a regression test / manual re-verify smoke step.
+- **Implementation note (Stage 8 batch 2 — implemented, awaiting user verification):**
+  root cause was **not** a thread deadlock: `VerifyPage`'s `QTableWidget` header used
+  `QHeaderView.ResizeToContents` on all columns, so refilling the ~5500-row table on a repeated
+  verification recomputed size hints for every cell (quadratic), pinning the GUI thread for
+  minutes right after the progress bar hit 100% (the first fill looked fine only because of
+  deferred layout). Fixed by giving the browser fixed column widths
+  (`TABLE_COLUMN_WIDTHS`, interactive resize + stretched details column) and blocking table
+  signals during the refill; refilling 5500 rows now takes ~0.1 s. Also hardened
+  `TaskController`: `_on_finished` no longer calls `thread.wait()` on the GUI thread (which
+  could stall it) — it quits the worker thread, `deleteLater`s the worker, ignores late queued
+  progress from stale workers, cleans up the thread when its `finished` fires and only blocks
+  in `wait()` from shutdown. Regression tests: `tests/unit/test_gui_qt_widgets.py`
+  (repeated 5500-row `_show_report` under 3 s, repeated `TaskController` runs).
+  Real-data verification (offscreen, `out/SampleProvider`): 4 consecutive verify rounds
+  without source sampling and 2 consecutive full rounds with source sampling (4703 tiles,
+  ~22 s each) all finished OK with a max GUI heartbeat gap of 0.19 s.
 
 ### [ ] KI-15 — LiDAR data has not been tested yet on real datasets
 - **Area:** LiDAR pipeline (`lidar/` discovery, classification, CloudCompare/
@@ -183,6 +250,17 @@ Status legend: `[ ]` open · `[x]` fixed and verified.
   CloudCompare/PDAL), verify the rasterised DEM, tiling output and bounds
   against a known-good reference, and record the results/limitations in
   `docs/STATUS.md`.
+- **Implementation note (Stage 8 batch 2 — no real LiDAR data available; synthetic coverage strengthened):**
+  searched `C:\Users\stopi\Desktop\qet1`, `C:\Users\stopi\Desktop`, `Documents` and
+  `Downloads` for `.las`/`.laz` files — **none exist on this machine**, so a real-data LiDAR
+  result cannot be recorded. Strengthened synthetic integration coverage instead:
+  `tests/integration/test_lidar_pipeline.py` now also runs a **compressed classified `.laz`**
+  through CLI `inspect` + `run --verify-mode fast` (LAZ → laspy ground-class raster → DEM →
+  PNG tiles → bounds.txt → fast verify, class-5 outliers ignored), in addition to the existing
+  LAS → DEM → PNG/QET1 → bounds → verify end-to-end test, ground-code/range selection and
+  missing-CRS tests. CloudCompare and PDAL are still not installed (missing-binary errors and
+  argument construction are covered by fake-backend tests); external tuning is unverified on
+  real data. Verify on real LiDAR data when a `.las`/`.laz` dataset becomes available.
 
 ## Deferred issues (Stage 8 batch 1 verification)
 
@@ -195,6 +273,15 @@ Status legend: `[ ]` open · `[x]` fixed and verified.
   inside the box header area or cleanly above the border (adjust
   `margin-top` / `QGroupBox::title` `subcontrol-position` / background so the
   text does not collide with the border), verified in light and dark mode.
+- **Implementation note (Stage 8 batch 2 — implemented, awaiting user verification):**
+  group-box titles now sit inside the white box header instead of straddling the border
+  (`QGroupBox { margin-top: 0; padding: 26px 10px 10px 10px; }`, `QGroupBox::title
+  { subcontrol-origin: border; subcontrol-position: top left; left: 12px; top: 7px; }`).
+  While verifying with offscreen screenshots, `apply_wrapping_label_policy` was also fixed to
+  keep `heightForWidth` set on wrapped labels (dropping it clipped/overlapped hint labels in
+  the Settings dialog). Offscreen screenshots at 1000×900 and 860×700 of every page plus the
+  Settings dialog were inspected in the (forced) light palette; dark mode uses the same forced
+  palette but was not visually inspected on screen. `test_gui_theme.py` asserts the QSS rules.
 
 ### [ ] KI-17 — Explain "zstd level" and recommended values
 - **Area:** Settings dialog (`QET1 zstd compression level`) and Step 3 zoom
@@ -205,6 +292,13 @@ Status legend: `[ ]` open · `[x]` fixed and verified.
   (compression ratio vs speed; tile precision/elevation accuracy is unchanged),
   the allowed range, the default, and rough recommendations (e.g. lower =
   faster / larger files, default balanced; higher = slower / smaller files).
+- **Implementation note (Stage 8 batch 2 — implemented, awaiting user verification):**
+  `config/defaults.py` defines `DEFAULT_ZSTD_HINT` (level 1–22, default 3; only compression
+  changes — lower = faster tiling/larger files, higher = smaller files but slower; tile
+  precision is unchanged; 1–5 fast, 3 balanced default, 9–12 smaller, 13+ slow). The text is
+  shown as a wrapped inline hint (and tooltip) in the Settings dialog and on the Step 3 QET1
+  controls (tooltip on the spin box; the precision/range hint sits directly below the row),
+  and the CLI `--zstd-level` help for `tile`/`run` repeats the range, default and guidance.
 
 ### [ ] KI-18 — Verification in Step 4: explain and allow faster/skip mode
 - **Area:** Step 4 run/verify behaviour, Settings/CLI options, docs.
@@ -215,6 +309,19 @@ Status legend: `[ ]` open · `[x]` fixed and verified.
   clear user option (default unchanged/full) to run a lighter/faster
   verification or skip the automatic post-run verification entirely, with
   the Verify page still able to verify later. Update tests/CLI/GUI docs.
+- **Implementation note (Stage 8 batch 2 — implemented, awaiting user verification):**
+  added `Settings.verify_mode` (`full` default / `fast` / `skip`, validated, persisted) and
+  `verify_dataset(..., check_source=True)` (fast skips per-tile source resampling while still
+  checking bounds/layout/decode/NoData/QET1 grid); `run_pipeline` honours the mode:
+  `full` = unchanged, `fast` = same checks without source sampling (adds a note),
+  `skip` = no automatic verification, `RunResult.verify=None`, `RunResult.verify_mode="skip"`,
+  `verify_skipped=True`, `ok` = tiling + bounds success, plus an explanatory message.
+  Exposed in Step 4 ("Post-run verification" combo + inline explanation), Settings dialog and
+  CLI (`run --verify-mode full|fast|skip`, `--no-verify` alias); run-page status/summary and
+  Verify page handle the skipped case and the Verify page / `verify` command still run a full
+  verification later. Real dataset: full verify 29.4 s vs fast 5.4 s for 4703 tiles. Tests
+  cover settings validation/round-trip, orchestrator modes, CLI flags, `check_source=False`,
+  formatters and verify-page skip text.
 
 ## Notes for the polishing pass
 - Reproduce with Windows dark mode enabled AND disabled; keep

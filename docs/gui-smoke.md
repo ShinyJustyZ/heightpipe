@@ -101,6 +101,89 @@ Reproduce with Windows **dark mode enabled and disabled**. Launch with
 
 Report anything that still looks wrong (with the OS mode and which screen).
 
+## Stage 8 batch 2 verification (KI-9 … KI-18 — please verify in light AND dark mode)
+
+Reproduce with Windows **dark mode enabled and disabled**. For a quick check use
+the real provider dataset (`..\sample_provider_dataset_tiff`, prepared once) or a
+small synthetic GeoTIFF. All KI-9 … KI-18 boxes in `docs/KNOWN-ISSUES.md` stay
+unticked until you confirm them on screen.
+
+- **KI-9 (pre-run footprint map):** after the Step 2 inspection finishes, the
+  **"Source footprint map (WGS84)"** panel shows one labelled box per source file
+  (e.g. `dtm1_33_122_108.tif`, `dtm1_33_122_109.tif`), the combined
+  `Bounds (WGS84): …` caption with the same numbers as `bounds.txt`, and hover
+  tooltips with each file's bounds. On Step 3 the **"Planned map (before run)"**
+  group draws the planned tile grid, the gold dataset-bounds outline, the dashed
+  source-file footprints and a caption with zoom, tile count and bounds. On Step 5
+  (Preview) the map additionally draws the source footprint(s) and a `Label:`
+  line with the bounds; the dataset bounds are always labelled in the summary.
+- **KI-10 (basemap, light + dark + offline):** each map (Step 2 source footprint,
+  Step 3 planned map, Step 5 dataset map) has a **"Basemap (OpenStreetMap)"**
+  checkbox. With a network connection, map tiles load under the grid and the
+  attribution **© OpenStreetMap contributors** appears bottom-right. Pan/zoom to
+  see more tiles load; they are cached under `%APPDATA%\heightpipe\basemap_cache`.
+  Then disconnect the network (or set `HEIGHTPIPE_BASEMAP=off` before launch) and
+  reopen the map: tiles already cached still show, others fall back to the plain
+  dark grid with a "Basemap offline — plain grid fallback" note; nothing blocks or
+  errors. **Tools → Settings…** also has a "Map basemap" checkbox.
+- **KI-11 (zoomable dataset map):** on Step 5 (and the Step 2/3 maps) use the
+  mouse wheel to zoom around the cursor, drag to pan (any mouse button), click a
+  tile cell to select/preview it, and press **R** or **Reset map view (R)** to
+  fit the plan again. Tooltips follow the tile under the cursor. The tile preview
+  below the map stays a separate side-by-side view.
+- **KI-12 (profile hover readout):** on Step 5 drag a profile on a ready tile,
+  then hover along the chart: a vertical dashed guide, an elevation dot and a
+  white readout box (`distance m` + elevation) follow the cursor; the orange
+  marker moves on the tile image at the same point and the readout line under the
+  chart shows distance, elevation and pixel. Leaving the chart clears the guide
+  and marker. The same hover behaviour works on the LiDAR tuning
+  **Sample result — before / after** chart, marking both hillshade views and
+  showing before/after elevations.
+- **KI-13 (sortable OK tiles):** on the Verify report page click column headers
+  in the per-tile browser: the Status header sorts **OK tiles first** ascending
+  and reverses on a second click (sort arrow shown); other headers sort by path,
+  source error, QET1 grid error, NoData %, elevation range and details; missing
+  values stay at the bottom. The **Show:** combo has **OK tiles only**, and the
+  report summary includes `OK N`.
+- **KI-14 (re-verify does not freeze):** run a real dataset (e.g. the PNG
+  `SampleProvider` output), open **Verify report** and click **Run verification
+  again** several times in a row (including after it reaches 100%). The progress
+  bar/status/logs update, the window stays responsive, the 4700+ row tile table
+  reappears instantly, and each round finishes with a report; no "not responding"
+  freeze. Cancel/close during re-verify also behaves.
+- **KI-15 (LiDAR real data / synthetic):** no real `.las`/`.laz` file exists on
+  the development machine, so this one is verified by the synthetic classified
+  LAS/LAZ integration tests (`tests/integration/test_lidar_pipeline.py`); if you
+  have real LiDAR data, run it through `inspect` → Step 2 LiDAR options →
+  Preview/Verify and report the result. CloudCompare/PDAL remain optional and
+  uninstalled (the GUI shows a readable "not installed" error).
+- **KI-16 (group-box titles):** every group-box title on every page/dialog (e.g.
+  Step 3 "Zoom", "Plan estimate", "Planned map (before run)", "Output format",
+  "Output layout"; Step 2 groups; Run page "Post-run verification", "Failures",
+  "Log"; Preview "Dataset map", "Cross-section profile"; Verify "Report",
+  "Bounds", "Per-tile error browser"; Settings dialog) sits cleanly inside its
+  box header, with no text clipped by the top border — check light and dark mode
+  and at the default 1000×900 as well as a narrower 860×700 window.
+- **KI-17 (zstd level explained):** the Settings dialog shows the hint under
+  **QET1 zstd level** ("zstd level 1–22 (default 3) only controls compression:
+  lower = faster tiling and larger QET1 files, higher = smaller files but slower.
+  Tile precision is unchanged; 1–5 = fast, 3 = balanced default, 9–12 = smaller,
+  13+ = slow.") wrapped across lines; Step 3's QET1 controls show the same
+  explanation/tooltip; `python -m heightpipe.cli run --help` repeats it for
+  `--zstd-level`. No clipped lines.
+- **KI-18 (verification modes):** Step 4 has a **Post-run verification** combo
+  (Full / Fast / Skip) with an inline explanation, and Settings has the same
+  option. Run a small dataset with **Fast** (result shows verify OK + fast mode
+  note), then **Skip** (run completes; result says "Verify: skipped
+  (verify_mode=skip)"; Verify report explains it was skipped and **Run
+  verification again** performs a full verification later). Check the CLI too:
+  `run --verify-mode fast`, `run --no-verify` and a later `verify --dataset …`.
+  Full remains the default.
+
+Also check the **Settings dialog** itself: all hints (format, QET1 scale/zstd,
+post-run verification, basemap) wrap without overlapping rows or being cut off,
+and the dialog scrolls if the window is short.
+
 ## 1. Source page
 
 - [ ] App opens on **1 · Source data** with the header, step label and menu bar

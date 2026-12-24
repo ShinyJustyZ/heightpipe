@@ -1,14 +1,15 @@
 # HeightPipe
 
-Turns raw height data (GeoTIFF/IMG rasters, LiDAR LAS/LAZ, XYZ/ASC/TIN) into
-web-mercator elevation tiles and a bounds file for Terra++ / TerraPlusMinus
-custom terrain datasets.
+HeightPipe is a PySide6 desktop app plus a headless Python core that turns raw
+height data (GeoTIFF/IMG rasters and classified LiDAR LAS/LAZ; XYZ/ASC/TIN
+sources are planned) into web-mercator elevation tiles and a bounds file for
+Terra++ / TerraPlusMinus custom terrain datasets.
 
 - **Default output:** Terrarium RGBA PNG tiles (256×256, XYZ).
-- **Opt-in output:** QET1 binary tiles (enabled in settings; requires
-  `zstandard` + `numpy`). Full support everywhere: preview, resume,
-  validation, verification.
-- **Never touches `heights.json` / `heights.json5`** — outputs tiles +
+- **Opt-in output:** QET1 binary tiles (zstd-compressed int16 deltas; requires
+  `zstandard` + `numpy`). Preview, resume, validation and verification work for
+  both formats.
+- **Never touches `heights.json` / `heights.json5`** — outputs are tiles +
   `bounds.txt` in the layout the Pterodactyl processor already consumes.
 
 ```
@@ -17,70 +18,176 @@ custom terrain datasets.
   <zoom>/<x>/<y>.png  # or <y>.qet1 when QET1 is selected
 ```
 
+## Quickstart
+
+Requirements: Python 3.11+ (3.12 recommended), the GDAL Python bindings
+(`osgeo`), `numpy`, `Pillow`; optional extras: `zstandard` (QET1), `PySide6`
+(GUI), `laspy` + `lazrs` + `requests` (LiDAR).
+
+```powershell
+# One-time setup from the repo root (uv recommended; the system Python may be too old)
+uv venv --python 3.12
+uv pip install -e ".[qet1,gui,lidar,dev]" gdal
+# If pip/uv has no GDAL wheel for your platform, see docs/PACKAGING.md
+# (conda-forge / OSGeo4W / cgohlke wheels on Windows).
+```
+
+Windows note: `gdal` on PyPI may only ship an sdist that needs MSVC. Install the
+matching cp3xx wheel from
+[github.com/cgohlke/geospatial-wheels/releases](https://github.com/cgohlke/geospatial-wheels/releases),
+or use conda-forge (`conda install -c conda-forge python=3.12 gdal`). Do not
+use the OSGeo4W/QGIS Python for the rest of the environment.
+
+### Run the desktop app
+
+```powershell
+.venv\Scripts\python.exe -m heightpipe
+```
+
+The wizard walks through **Source → Inspect & fixes → optional LiDAR tuning →
+Zoom & format → Run → Preview & map → Verify report**:
+
+1. Pick a source folder, dataset name and output folder.
+2. Check the inspection summary and source footprint map; apply optional fixes
+   (EPSG, NoData, flip, feet→metres, LiDAR ground filter) on working copies
+   only, then **Prepare DEM**.
+3. Review the planned tile grid + bounds on the pre-run map, choose zoom and
+   PNG/QET1, then **Start run** (fresh) or **Resume interrupted run** (valid
+   existing tiles are reused).
+4. Step 4 lets you choose how much **post-run verification** runs (Full, Fast
+   or Skip).
+5. Preview tiles on the pan/zoom map, draw cross-section profiles and hover the
+   chart to read elevations while the linked point is marked on the tile. The
+   map views have an optional OpenStreetMap basemap (cached; plain-grid
+   fallback offline; attribution shown; `HEIGHTPIPE_BASEMAP=off` disables
+   fetching).
+6. The Verify report page shows the report, bounds.txt (copy button), and a
+   sortable per-tile browser; **Run verification again** re-verifies at any
+   time in full mode without freezing the UI.
+
+Manual checklist: [`docs/gui-smoke.md`](docs/gui-smoke.md).
+
+### Headless CLI
+
+```powershell
+# Inspect a source folder (rasters and/or LiDAR)
+.venv\Scripts\python.exe -m heightpipe.cli inspect --source .\data\my_source
+
+# One-shot run: prepare -> tile -> bounds.txt -> verify
+.venv\Scripts\python.exe -m heightpipe.cli run --source .\data\my_source --out out --name MyDataset --format png --workers 8
+
+# QET1 (use a separate --name; never mix formats in one folder)
+.venv\Scripts\python.exe -m heightpipe.cli run --source .\data\my_source --out out --name MyDatasetQ --format qet1 --scale 4 --workers 8
+
+# Verify an existing dataset later (bounds/layout/decode; add --source for round-trip error)
+.venv\Scripts\python.exe -m heightpipe.cli verify --dataset out\MyDataset --format png --zoom 16
+```
+
+Useful `run` flags: `--zoom`, `--scale` (QET1), `--zstd-level` (1–22, default
+3), `--resampling`, `--resume`, `--verify-mode full|fast|skip`, `--no-verify`,
+`--dry-run`, `--epsg`, `--nodata`, `--feet`, LiDAR flags (`--lidar-codes 2`,
+`--lidar-engine laspy|cloudcompare-csf|pdal-csf`, …), `--json`.
+`tile` and `prepare` remain available as separate steps.
+
+## PNG vs QET1 — which to use?
+
+| | Terrarium PNG (default) | QET1 (opt-in) |
+|---|---|---|
+| Availability | Always (Pillow) | Needs optional `zstandard` |
+| Tile size | 256×256 RGBA | 256×256 int16 deltas + NoData bitmask |
+| Precision | 1/256 m ≈ 0.0039 m quantization | `1/scale` m (scale 4 = 0.25 m) |
+| Elevation range | −32768 … 32767.996 m | ±32767/scale m (scale 4: ±8191.75 m) |
+| Typical tile size (real DTM) | ~27 KB | ~8.4 KB at scale 4 (≈3.3× smaller) |
+| Best for | Maximum compatibility, general terrain | Smaller packs (mobile/embedded clients), larger datasets |
+
+Both formats are first-class in preview, resume, validation and verification.
+One format per output folder: tiles are `<y>.png` or `<y>.qet1`, never mixed in
+the same dataset folder (use a different `--name` for each). Tiles outside the
+format's numeric range are rejected and reported (never silently corrupted); for
+QET1 with large elevations use a lower `--scale`.
+
+### zstd level (QET1)
+
+`--zstd-level` / the Settings spin box / Step 3 QET1 controls accept 1–22
+(default 3). The level only controls compression: lower = faster tiling and
+larger files, higher = smaller files but slower. **Tile precision/elevation
+accuracy is unaffected.** Rough guide: 1–5 fast, 3 = balanced default, 9–12
+smaller, 13+ slow.
+
+### Verification modes (post-run)
+
+`run` verifies the output automatically. Three modes are available via
+`--verify-mode` / `--no-verify`, Settings, or the Step 4 combo:
+
+- **full** (default, unchanged): checks bounds.txt, layout, expected/missing/
+  corrupt tiles, decodes every tile, and samples the source DEM per tile to
+  report elevation round-trip error (slowest).
+- **fast**: bounds/layout/decode/NoData/QET1-precision checks only; skips the
+  source DEM sampling (several times faster on large datasets).
+- **skip**: no automatic verification; tiles + bounds.txt are written and the
+  Verify report page (or `verify` CLI command) can check the output later in
+  full mode.
+
+When verification is skipped, `RunResult.ok` reflects tiling + bounds success,
+`RunResult.verify` is `None`, `verify_mode` is recorded, and the Verify page
+explains that verification was skipped and lets you run it.
+
 ## Status
 
-Stages 0–4 are implemented: headless `inspect`, `prepare`, `tile`, `run` and
-`verify` work on GeoTIFF/IMG rasters and classified LAS/LAZ LiDAR (working
-copies, CRS/flip/NoData fixes, 3857 VRT, bounds/zoom/stats, Terrarium PNG +
-QET1 tiles, `bounds.txt`, resume, verification, optional CloudCompare/PDAL CSF
-engines). The PySide6 GUI is built through Stage 7 and awaiting user review:
-dynamic wizard (Source → Inspect & fixes → optional LiDAR tuning → Zoom &
-format → Run → Preview & map → Verify report), preview for PNG/QET1 with
-NoData/overflow highlighting and drag profiles, per-tile verify browser with
-copyable bounds, and sample before/after LiDAR tuning. Launch with
-`.venv\Scripts\python.exe -m heightpipe` (headless CLI remains
-`.venv\Scripts\python.exe -m heightpipe.cli ...`); manual checklist in
-[`docs/gui-smoke.md`](docs/gui-smoke.md). Stage 8 (polish, packaging) follows
-after sign-off; Stage 5 round-2 polish items remain tracked in
-[`docs/KNOWN-ISSUES.md`](docs/KNOWN-ISSUES.md).
+Stages 0–7 are implemented and have been reviewed; the headless core/CLI and
+GUI are feature-complete for the current scope (GeoTIFF/IMG rasters and
+classified LAS/LAZ LiDAR; XYZ/ASC/TIN remain future work). Stage 8 polish is
+implemented: batch 1 (KI-1 … KI-8) is user-verified; batch 2 (KI-9 … KI-18:
+pre-run source footprint map, basemap, pan/zoom map, profile hover readout,
+sortable OK tiles, re-verify freeze fix, zstd hints, verification modes,
+group-box titles) is implemented and awaiting user verification — see
+[`docs/KNOWN-ISSUES.md`](docs/KNOWN-ISSUES.md) and
+[`docs/STATUS.md`](docs/STATUS.md). The real provider dataset is tiled and
+verified in both formats (see below).
+
+Known limitations: external CloudCompare/PDAL cloth-filter engines are optional
+and not installed on the development machine (classified LAS/LAZ works via
+`laspy`); no real `.las`/`.laz` dataset was available locally, so the LiDAR
+path is verified with synthetic classified LAS/LAZ integration tests; XYZ/ASC/TIN
+inputs are not yet supported; a hard-killed run may leave stale `.hp_tmp_*.tmp`
+files (ignored by resume) but never partial tiles.
 
 | Doc | Purpose |
 |-----|---------|
 | [`AGENTS.md`](AGENTS.md) | Working rules, invariants, architecture, env setup |
-| [`docs/STATUS.md`](docs/STATUS.md) | Live snapshot: what's done, the next task, decisions, gotchas |
-| [`docs/gui-smoke.md`](docs/gui-smoke.md) | Manual GUI smoke checklist/review questions for Stages 5–7 |
-| [`docs/KNOWN-ISSUES.md`](docs/KNOWN-ISSUES.md) | Deferred polish issues (KI-1 … KI-8 from Stage 5 review round 2, planned for Stage 8) |
-| [`PLAN.md`](PLAN.md) | Full staged build plan with checkboxes and acceptance criteria |
+| [`docs/STATUS.md`](docs/STATUS.md) | Live snapshot: done, next task, decisions, gotchas, measured results |
+| [`docs/gui-smoke.md`](docs/gui-smoke.md) | Manual GUI smoke checklists (Stages 5–7 + Stage 8 batch 2) |
+| [`docs/KNOWN-ISSUES.md`](docs/KNOWN-ISSUES.md) | Deferred/fixed GUI polish issues (KI-1 … KI-18) |
+| [`docs/PACKAGING.md`](docs/PACKAGING.md) | Environment, packaging and release checklist |
+| [`PLAN.md`](PLAN.md) | Staged build plan with checkboxes and acceptance criteria |
 | [`docs/REFERENCE.md`](docs/REFERENCE.md) | Condensed formulas, formats, reference script map |
 | [`docs/STYLE.md`](docs/STYLE.md) | File style, coding conventions, testing, git rules |
 
-## Environment
-
-Requires Python 3.11+ and the GDAL Python bindings. With `uv` (recommended on
-Windows, wheels available for `gdal`):
-
-```bash
-uv venv --python 3.12
-uv pip install -e ".[qet1,gui,lidar,dev]" gdal
-uv run pytest -q
-uv run ruff check src tests
-```
-
-Fallback if no GDAL wheel is available for your platform: conda-forge
-(`conda install -c conda-forge python=3.12 gdal`) or OSGeo4W Python.
-QGIS is not needed; CloudCompare/PDAL are optional and only for unclassified
-LiDAR ground filtering. See `AGENTS.md` for details and Windows notes.
-
 ## Testing
 
-Automated tests (synthetic fixtures in `tmp_path`, no real data committed):
+Automated tests use synthetic fixtures in `tmp_path` (no real data committed,
+no network):
 
 ```powershell
 .venv\Scripts\python.exe -m pytest -q
 .venv\Scripts\python.exe -m ruff check src tests
+.venv\Scripts\python.exe -m ruff format --check src tests
 ```
 
 Real-data smoke test on the local provider DTM (`../sample_provider_dataset_tiff`,
-two EPSG:25833 1 m GeoTIFF tiles; keep output in git-ignored `out/`):
+two EPSG:25833 1 m GeoTIFFs; output stays in git-ignored `out/`):
 
 ```powershell
 .venv\Scripts\python.exe -m heightpipe.cli run --source "..\sample_provider_dataset_tiff" --out out --name SampleProvider --format png --workers 8 --resume
 .venv\Scripts\python.exe -m heightpipe.cli verify --dataset out\SampleProvider --format png --zoom 16
+.venv\Scripts\python.exe -m heightpipe.cli run --source "..\sample_provider_dataset_tiff" --out out --name SampleProviderQ --format qet1 --scale 4 --workers 8 --resume
+.venv\Scripts\python.exe -m heightpipe.cli verify --dataset out\SampleProviderQ --format qet1 --zoom 16 --scale 4
 ```
 
-Verified result: zoom 16, 5500 planned tiles, 4703 PNG written, 797 empty
-tiles skipped, 0 failed; verify OK (nodata ≈3.2%), output ≈129 MB, bounds
+Latest verified result (Dec 2026): zoom 16, 5500 planned tiles, 4703 tiles
+written, 797 all-NoData tiles skipped, 0 failed; verify OK in both formats
+(missing=0, corrupt=0, unexpected=0, bounds_ok=True, NoData 3.2%); QET1 max
+round-trip error 0.250 m at scale 4. Bounds for both:
 `minX: 10.2727822, minZ: 58.9683846, maxX: 10.5699216, maxZ: 59.2462658`.
-For a QET1 real-data check use a separate `--name` and `--format qet1`
-(expected: same tile accounting, verify OK, error ≤ 0.25 m at scale 4).
-See `AGENTS.md` → "Real-data smoke test" for the full checklist.
+Output ≈129 MB PNG / ≈39.5 MB QET1. See `docs/STATUS.md` for timings and
+performance numbers.
