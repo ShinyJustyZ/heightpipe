@@ -146,6 +146,9 @@ def settings_for_args(args: argparse.Namespace):
     from heightpipe.config.settings import load as load_settings
 
     base = load_settings()
+    verify_mode = getattr(args, "verify_mode", None)
+    if getattr(args, "no_verify", False):
+        verify_mode = "skip"
     return replace(
         base,
         output_format=getattr(args, "format", None) or base.output_format,
@@ -157,6 +160,7 @@ def settings_for_args(args: argparse.Namespace):
         ),
         resampling=getattr(args, "resampling", None) or base.resampling,
         workers=int(args.workers) if getattr(args, "workers", None) is not None else base.workers,
+        verify_mode=verify_mode or base.verify_mode,
     )
 
 

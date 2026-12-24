@@ -6,6 +6,8 @@ from pathlib import Path
 
 BOUNDS_FILENAME = "bounds.txt"
 DATASET_JSON = "dataset.json"
+# Keep dataset names short enough that <out>/<name>/... stays below Windows path limits.
+MAX_DATASET_NAME_LENGTH = 120
 
 
 def dataset_dir(out_root: Path | str, name: str) -> Path:
@@ -51,4 +53,9 @@ def validate_dataset_name(name: str) -> str:
         raise ValueError(f"invalid dataset name: {name!r}")
     if name in (".", ".."):
         raise ValueError(f"invalid dataset name: {name!r}")
+    if len(name) > MAX_DATASET_NAME_LENGTH:
+        raise ValueError(
+            f"dataset name is too long ({len(name)} characters; max "
+            f"{MAX_DATASET_NAME_LENGTH}) — use a shorter name"
+        )
     return name

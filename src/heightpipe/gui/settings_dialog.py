@@ -1,15 +1,20 @@
-"""Settings dialog: output format (QET1 disabled without zstandard), QET1 params, workers."""
+"""Settings dialog: output format (QET1 disabled without zstandard), QET1 params, verification."""
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QDialog,
     QDialogButtonBox,
     QFormLayout,
+    QFrame,
     QLabel,
     QMessageBox,
+    QScrollArea,
     QSpinBox,
     QVBoxLayout,
     QWidget,
@@ -21,19 +26,45 @@ from heightpipe.config.settings import Settings
 from heightpipe.core.errors import ConfigError, HeightPipeError
 from heightpipe.gui.widgets.wrapping import apply_wrapping_label_policy
 
+VERIFY_MODE_ITEMS = (
+    ("Full — checks + source sampling (default)", "full"),
+    ("Fast — checks only (no source sampling)", "fast"),
+    ("Skip — no automatic verification", "skip"),
+)
+ZSTD_HINT = defaults.DEFAULT_ZSTD_HINT
+VERIFY_HINT = (
+    "Full checks bounds.txt, expected/missing/corrupt tiles, decodes every tile and compares "
+    "each tile's elevations with the source DEM. Fast skips the slow source comparison. Skip "
+    "writes tiles + bounds.txt and leaves verification to the Verify report page "
+    "(Run verification again) or the verify command."
+)
+BASEMAP_HINT = (
+    "Optional and toggleable on each map page too. Tiles are fetched asynchronously and "
+    "cached in the user config folder; no network is needed — the fallback is a plain dark grid."
+)
+
 
 class SettingsDialog(QDialog):
-    """Edit and persist user settings (output format, QET1 scale/level, workers, resampling)."""
+    """Edit and persist user settings (format, QET1 scale/zstd, verification, workers, map)."""
 
     def __init__(self, settings: Settings, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setWindowTitle("HeightPipe Settings")
-        self.setMinimumWidth(460)
+        self.setMinimumWidth(520)
         self._initial = settings
         self._new_settings: Settings | None = None
         self._qet1_available = settings_io.qet1_available()
 
         root = QVBoxLayout(self)
+        root.setContentsMargins(14, 12, 14, 12)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setObjectName("settingsScroll")
+        content = QWidget()
+        content_layout = QVBoxLayout(content)
+        content_layout.setContentsMargins(4, 4, 10, 4)
         form = QFormLayout()
         form.setLabelAlignment(Qt.AlignmentFlag.AlignRight)
 
@@ -52,27 +83,42 @@ class SettingsDialog(QDialog):
             )
         form.addRow("Output format:", self.format_combo)
 
-        self.format_hint = QLabel(
+        self.format_hint = self._hint(
             "PNG stores 1/256 m Terrarium elevations; QET1 stores quantized int16 deltas."
         )
-        self.format_hint.setWordWrap(True)
-        self.format_hint.setObjectName("hintLabel")
         form.addRow("", self.format_hint)
 
         self.scale_spin = QSpinBox()
         self.scale_spin.setRange(1, 1000)
         self.scale_spin.setValue(int(settings.qet1_scale))
-        form.addRow("QET1 scale (precision = 1/scale m):", self.scale_spin)
-
-        self.scale_hint = QLabel()
-        self.scale_hint.setObjectName("hintLabel")
-        self.scale_hint.setWordWrap(True)
+        form.addRow("QET1 scale (1/scale m):", self.scale_spin)
+        self.scale_hint = self._hint("")
         form.addRow("", self.scale_hint)
 
         self.zstd_spin = QSpinBox()
         self.zstd_spin.setRange(defaults.ZSTD_LEVEL_MIN, defaults.ZSTD_LEVEL_MAX)
         self.zstd_spin.setValue(int(settings.zstd_level))
-        form.addRow("QET1 zstd compression level:", self.zstd_spin)
+        self.zstd_spin.setToolTip(ZSTD_HINT)
+        form.addRow("QET1 zstd level:", self.zstd_spin)
+        self.zstd_hint = self._hint(ZSTD_HINT)
+        form.addRow("", self.zstd_hint)
+
+        self.verify_combo = QComboBox()
+        self.verify_combo.setSizeAdjustPolicy(
+            QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
+        )
+        self.verify_combo.setMinimumContentsLength(30)
+        for label, value in VERIFY_MODE_ITEMS:
+            self.verify_combo.addItem(label, value)
+        verify_index = self.verify_combo.findData(settings.verify_mode)
+        self.verify_combo.setCurrentIndex(max(0, verify_index))
+        self.verify_combo.setToolTip(
+            "What runs automatically after tiling. The Verify report page can still verify "
+            "the output later in full mode."
+        )
+        form.addRow("Post-run verification:", self.verify_combo)
+        self.verify_hint = self._hint(VERIFY_HINT)
+        form.addRow("", self.verify_hint)
 
         self.workers_spin = QSpinBox()
         self.workers_spin.setRange(0, 256)
@@ -88,12 +134,23 @@ class SettingsDialog(QDialog):
             self.resampling_combo.setCurrentIndex(index)
         form.addRow("Tile resampling:", self.resampling_combo)
 
-        root.addLayout(form)
+        self.basemap_check = QCheckBox("Show online basemap (OpenStreetMap) in map views")
+        self.basemap_check.setChecked(bool(settings.basemap_enabled))
+        self.basemap_check.setToolTip(
+            "Map views draw OpenStreetMap tiles underneath the tile grid/source footprint "
+            "(cached locally, proper attribution shown). When offline they fall back to a plain "
+            "grid; HEIGHTPIPE_BASEMAP=off disables fetching entirely."
+        )
+        form.addRow("Map basemap:", self.basemap_check)
+        self.basemap_hint = self._hint(BASEMAP_HINT)
+        form.addRow("", self.basemap_hint)
 
-        self.qet1_note = QLabel()
-        self.qet1_note.setWordWrap(True)
-        self.qet1_note.setObjectName("hintLabel")
-        root.addWidget(self.qet1_note)
+        content_layout.addLayout(form)
+        self.qet1_note = self._hint("")
+        content_layout.addWidget(self.qet1_note)
+        content_layout.addStretch(1)
+        scroll.setWidget(content)
+        root.addWidget(scroll, 1)
 
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
@@ -110,6 +167,15 @@ class SettingsDialog(QDialog):
         self.scale_spin.valueChanged.connect(self._update_scale_hint)
         self._sync_enabled()
         apply_wrapping_label_policy(self)
+        content_height = content.sizeHint().height()
+        self.resize(600, min(720, max(440, content_height + 110)))
+
+    @staticmethod
+    def _hint(text: str) -> QLabel:
+        label = QLabel(text)
+        label.setObjectName("hintLabel")
+        label.setWordWrap(True)
+        return label
 
     @property
     def result_settings(self) -> Settings | None:
@@ -148,12 +214,15 @@ class SettingsDialog(QDialog):
 
     def _build_settings(self) -> Settings:
         workers_value = int(self.workers_spin.value())
-        return Settings(
+        return replace(
+            self._initial,
             output_format=str(self.format_combo.currentData() or "png"),
             qet1_scale=int(self.scale_spin.value()),
             zstd_level=int(self.zstd_spin.value()),
             resampling=str(self.resampling_combo.currentData() or defaults.DEFAULT_RESAMPLING),
             workers=None if workers_value == 0 else workers_value,
+            verify_mode=str(self.verify_combo.currentData() or defaults.DEFAULT_VERIFY_MODE),
+            basemap_enabled=bool(self.basemap_check.isChecked()),
         )
 
     def _accept(self) -> None:

@@ -30,10 +30,15 @@ def verify_dataset(
     settings: Settings,
     *,
     source_path: Path | str | None = None,
+    check_source: bool = True,
     progress: ProgressCallback | None = None,
     cancel_token: CancelToken | None = None,
 ) -> VerifyReport:
-    """Verify bounds, layout and every tile in dataset_dir; returns a VerifyReport."""
+    """Verify bounds, layout and every tile in dataset_dir; returns a VerifyReport.
+
+    With `check_source=False` the per-tile source resampling (the slow part) is skipped even
+    when `source_path` is given; bounds, layout, decode, NoData and QET1 grid checks still run.
+    """
     ds = Path(dataset_dir)
     fmt = get_format(format_name)
     zoom = plan.zoom
@@ -94,7 +99,9 @@ def verify_dataset(
         len(set(expected) - set(actual)),
     )
     sampler: TileSampler | None = None
-    if source_path is not None:
+    if source_path is not None and not check_source:
+        logger.info("verify: source sampling skipped (fast mode)")
+    elif source_path is not None:
         logger.info("verify: sampling source %s for per-tile elevation errors", source_path)
         sampler = TileSampler(source_path, settings)
     try:

@@ -24,18 +24,26 @@ WORK_MARKER = ".heightpipe_work"
 def reset_dem_dir(work_dir: Path) -> Path:
     """Create a clean work_dir/dem; refuse to clear a non-HeightPipe folder."""
     dem_dir = work_dir / DEM_DIRNAME
-    if dem_dir.exists():
-        if not dem_dir.is_dir():
-            raise GeoError(f"work path {dem_dir} exists and is not a folder; choose another --work")
-        entries = list(dem_dir.iterdir())
-        if entries and not (dem_dir / WORK_MARKER).is_file():
-            raise GeoError(
-                f"refusing to clear existing folder {dem_dir} that was not created by HeightPipe; "
-                "choose a different --work directory"
-            )
-        shutil.rmtree(dem_dir)
-    dem_dir.mkdir(parents=True, exist_ok=True)
-    atomic_write_text(dem_dir / WORK_MARKER, "created by heightpipe prepare\n")
+    try:
+        if dem_dir.exists():
+            if not dem_dir.is_dir():
+                raise GeoError(
+                    f"work path {dem_dir} exists and is not a folder; choose another --work"
+                )
+            entries = list(dem_dir.iterdir())
+            if entries and not (dem_dir / WORK_MARKER).is_file():
+                raise GeoError(
+                    f"refusing to clear existing folder {dem_dir} that was not created by "
+                    "HeightPipe; choose a different --work directory"
+                )
+            shutil.rmtree(dem_dir)
+        dem_dir.mkdir(parents=True, exist_ok=True)
+        atomic_write_text(dem_dir / WORK_MARKER, "created by heightpipe prepare\n")
+    except OSError as exc:
+        raise GeoError(
+            f"cannot prepare working folder {work_dir}: {exc} — check that the output/work "
+            "folder exists, is a folder and is writable"
+        ) from exc
     return dem_dir
 
 

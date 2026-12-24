@@ -52,7 +52,12 @@ def build_parser() -> argparse.ArgumentParser:
     tile_parser.add_argument("--name", help="dataset folder name (default: prepared name)")
     tile_parser.add_argument("--format", choices=["png", "qet1"], default="png")
     tile_parser.add_argument("--scale", type=int, help="QET1 quantization scale (default 4)")
-    tile_parser.add_argument("--zstd-level", type=int, help="QET1 zstd compression level")
+    tile_parser.add_argument(
+        "--zstd-level",
+        type=int,
+        help="QET1 zstd compression level 1-22 (default 3). Higher = smaller files but slower; "
+        "tile elevation precision is unaffected (1-5 fast, 3 balanced, 9-12 smaller, 13+ slow)",
+    )
     tile_parser.add_argument("--resampling", help="resampling algorithm (default near)")
     tile_parser.add_argument("--zoom", type=int, help="zoom override (default: prepared zoom)")
     tile_parser.add_argument("--workers", type=int, help="worker process count")
@@ -71,10 +76,23 @@ def build_parser() -> argparse.ArgumentParser:
     run_parser.add_argument("--format", choices=["png", "qet1"], default="png")
     run_parser.add_argument("--zoom", type=int, help="target zoom (default: suggested)")
     run_parser.add_argument("--scale", type=int, help="QET1 quantization scale (default 4)")
-    run_parser.add_argument("--zstd-level", type=int, help="QET1 zstd compression level")
+    run_parser.add_argument(
+        "--zstd-level",
+        type=int,
+        help="QET1 zstd compression level 1-22 (default 3). Higher = smaller files but slower; "
+        "tile elevation precision is unaffected (1-5 fast, 3 balanced, 9-12 smaller, 13+ slow)",
+    )
     run_parser.add_argument("--resampling", help="resampling algorithm (default near)")
     run_parser.add_argument("--workers", type=int, help="worker process count")
     run_parser.add_argument("--resume", action="store_true", help="skip valid existing tiles")
+    run_parser.add_argument(
+        "--verify-mode",
+        choices=["full", "fast", "skip"],
+        help="post-run verification: full (default; bounds/layout/decode + source error "
+        "sampling), fast (bounds/layout/decode/NoData only, no source sampling) or skip "
+        "(no automatic verification; verify later with the verify command)",
+    )
+    run_parser.add_argument("--no-verify", action="store_true", help="alias for --verify-mode skip")
     add_lidar_arguments(run_parser)
     run_parser.add_argument("--dry-run", action="store_true", help="plan only; write no tiles")
     run_parser.add_argument("--json", action="store_true", help="print JSON output")
@@ -105,6 +123,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         print("interrupted", file=sys.stderr)
         return 130
     except HeightPipeError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return EXIT_ERROR
+    except OSError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return EXIT_ERROR
 

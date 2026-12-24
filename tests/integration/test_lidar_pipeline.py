@@ -150,6 +150,61 @@ def test_cli_run_lidar_end_to_end_json(make_las, tmp_path, capsys):
     assert (out / "cliLidar" / "bounds.txt").is_file()
 
 
+def test_cli_run_laz_classified_fast_verify_end_to_end(make_las, tmp_path, capsys):
+    """KI-15 synthetic coverage: compressed classified LAZ -> DEM -> PNG tiles + bounds."""
+    source_dir = tmp_path / "laz_src"
+    xs, ys, zs, classes = [], [], [], []
+    for row in range(10):
+        for col in range(10):
+            xs.append(500000.5 + col)
+            ys.append(6700000.5 + row)
+            zs.append(50.0 + row * 0.2)
+            classes.append(2)
+            if (row + col) % 5 == 0:
+                xs.append(500000.5 + col)
+                ys.append(6700000.5 + row)
+                zs.append(80.0)
+                classes.append(5)
+    path = make_las(source_dir / "cloud.laz", xs, ys, zs, classification=classes, epsg=25833)
+    assert path.suffix == ".laz" and path.stat().st_size > 0
+    assert cli.main(["inspect", "--source", str(source_dir), "--json"]) == 0
+    inspected = json.loads(capsys.readouterr().out)
+    assert inspected["kind"] == "lidar"
+    assert inspected["lidar"]["total_points"] == len(xs)
+
+    out = tmp_path / "out"
+    rc = cli.main(
+        [
+            "run",
+            "--source",
+            str(source_dir),
+            "--out",
+            str(out),
+            "--name",
+            "laz",
+            "--format",
+            "png",
+            "--zoom",
+            "15",
+            "--workers",
+            "1",
+            "--verify-mode",
+            "fast",
+            "--json",
+        ]
+    )
+    payload = json.loads(capsys.readouterr().out)
+    assert rc == 0 and payload["ok"] is True
+    assert payload["verify_mode"] == "fast"
+    assert payload["verify"]["ok"] is True
+    assert payload["verify"]["source_max_error"] is None
+    assert payload["prepare"]["lidar_rasters"][0]["filled_cells"] == 100
+    assert (out / "laz" / "bounds.txt").is_file()
+    assert list((out / "laz" / "15").rglob("*.png"))
+    # Ground-only default selection ignores the higher class-5 points (80 m outliers).
+    assert payload["prepare"]["elevation"]["max_value"] < 60.0
+
+
 def test_cli_prepare_lidar_codes_and_conflicting_flags(make_las, tmp_path, capsys):
     source_dir = tmp_path / "lidar_src"
     _write_cloud(make_las, source_dir)

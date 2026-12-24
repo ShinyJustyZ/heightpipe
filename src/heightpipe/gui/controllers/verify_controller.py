@@ -15,9 +15,27 @@ from heightpipe.pipeline.verify_tiles import TileVerifyResult
 
 ERROR_FILTER_THRESHOLD = 0.01
 ISSUE_STATUSES = ("corrupt", "missing", "unexpected", "failed")
+STATUS_SORT_ORDER = {
+    "ok": 0,
+    "skipped_empty": 1,
+    "corrupt": 2,
+    "missing": 3,
+    "unexpected": 4,
+    "failed": 5,
+}
+SORT_COLUMNS = (
+    "rel",
+    "status",
+    "source_error",
+    "qet1_error",
+    "nodata",
+    "elevation",
+    "reason",
+)
 
 BROWSER_FILTERS = (
     ("all", "All tile records"),
+    ("ok", "OK tiles only"),
     ("issues", "Issues only"),
     ("corrupt", "Corrupt tiles"),
     ("missing", "Missing tiles"),
@@ -163,6 +181,53 @@ def _legacy_records(report: VerifyReport) -> list[TileVerifyResult]:
     return records
 
 
+def status_rank(status: str) -> int:
+    """Sort rank putting OK tiles first, then skipped-empty, then issue statuses."""
+    return STATUS_SORT_ORDER.get(str(status), len(STATUS_SORT_ORDER))
+
+
+def _row_number(row: TileBrowserRow, column: str) -> float | None:
+    if column == "source_error":
+        return row.source_max_error
+    if column == "qet1_error":
+        return row.qet1_grid_error
+    if column == "nodata":
+        return row.nodata_fraction
+    if column == "elevation":
+        return row.min_elevation
+    return None
+
+
+def sort_browser_rows(
+    rows: list[TileBrowserRow], column: str, *, descending: bool = False
+) -> list[TileBrowserRow]:
+    """Stable sort of browser rows by one column (OK tiles first for 'status' ascending).
+
+    Rows without a numeric value (e.g. no source error in fast mode) stay at the bottom in
+    both directions; equal keys keep their previous order.
+    """
+    ordered = list(rows)
+    if column == "status":
+        return sorted(ordered, key=lambda row: status_rank(row.status), reverse=descending)
+    if column == "rel":
+        return sorted(ordered, key=lambda row: row.rel, reverse=descending)
+    if column == "reason":
+        return sorted(ordered, key=lambda row: row.reason or row.status, reverse=descending)
+    if column not in SORT_COLUMNS:
+        return ordered
+    present = [row for row in ordered if _row_number(row, column) is not None]
+    missing = [row for row in ordered if _row_number(row, column) is None]
+    present.sort(key=lambda row: _row_number(row, column), reverse=descending)
+    return present + missing
+
+
+def ok_tile_count(report: VerifyReport) -> int:
+    """Number of tiles that decoded cleanly (records when available, else count-based)."""
+    if report.tiles:
+        return sum(1 for tile in report.tiles if tile.status == "ok")
+    return max(0, report.actual_tiles - len(report.corrupt))
+
+
 def filter_browser_rows(
     rows: list[TileBrowserRow], filter_key: str, *, error_threshold: float = ERROR_FILTER_THRESHOLD
 ) -> list[TileBrowserRow]:
@@ -187,7 +252,7 @@ def format_report_summary(report: VerifyReport, plan: Any | None = None) -> str:
         f"Verification: {'OK' if report.ok else 'FAILED'}  ·  Dataset: {report.dataset_dir}",
         f"Format: {report.format_name.upper()}  ·  Zoom: {report.zoom}  ·  "
         f"Tiles expected {report.expected_tiles}, actual {report.actual_tiles}, "
-        f"skipped empty {report.skipped_empty}",
+        f"OK {ok_tile_count(report)}, skipped empty {report.skipped_empty}",
         f"Missing: {len(report.missing)}  ·  Corrupt: {len(report.corrupt)}  ·  "
         f"Unexpected: {len(report.unexpected)}  ·  "
         f"Bounds: {'OK' if report.bounds_ok else 'MISMATCH'}",
@@ -225,12 +290,18 @@ def bounds_display_text(report: VerifyReport | None, plan: Any | None = None) ->
 __all__ = [
     "BROWSER_FILTERS",
     "ERROR_FILTER_THRESHOLD",
+    "ISSUE_STATUSES",
+    "SORT_COLUMNS",
+    "STATUS_SORT_ORDER",
     "VerifyJob",
     "TileBrowserRow",
     "bounds_display_text",
     "build_browser_rows",
     "filter_browser_rows",
     "format_report_summary",
+    "ok_tile_count",
+    "sort_browser_rows",
+    "status_rank",
     "verify_inputs_from_state",
     "verify_task",
 ]

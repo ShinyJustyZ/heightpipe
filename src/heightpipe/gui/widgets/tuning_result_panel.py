@@ -17,7 +17,14 @@ from heightpipe.gui.widgets.profile_chart import ProfileChart
 from heightpipe.gui.widgets.tile_view import TileView
 from heightpipe.gui.widgets.wrapping import relayout
 from heightpipe.pipeline.tuning_stage import TuningJobResult, grid_preview_arrays
-from heightpipe.preview.profile import default_profile_line, sample_profile
+from heightpipe.preview.profile import (
+    Profile,
+    default_profile_line,
+    sample_at_distance,
+    sample_profile,
+)
+
+HOVER_HINT = "Hover the profile chart to read the elevation and mark the point on both views."
 
 
 class TuningResultPanel(QGroupBox):
@@ -30,6 +37,8 @@ class TuningResultPanel(QGroupBox):
         self._result: TuningJobResult | None = None
         self._before: tuple | None = None
         self._after: tuple | None = None
+        self._before_profile: Profile | None = None
+        self._after_profile: Profile | None = None
         layout = QVBoxLayout(self)
 
         views_row = QHBoxLayout()
@@ -61,7 +70,12 @@ class TuningResultPanel(QGroupBox):
         profile_hint.setWordWrap(True)
         layout.addWidget(profile_hint)
         self.profile_chart = ProfileChart()
+        self.profile_chart.hovered.connect(self._on_profile_hover)
         layout.addWidget(self.profile_chart)
+        self.profile_hover_label = QLabel(HOVER_HINT)
+        self.profile_hover_label.setObjectName("hintLabel")
+        self.profile_hover_label.setWordWrap(True)
+        layout.addWidget(self.profile_hover_label)
         self.profile_label = QLabel("Run a sample to compare before/after profiles.")
         self.profile_label.setObjectName("hintLabel")
         self.profile_label.setWordWrap(True)
@@ -91,9 +105,12 @@ class TuningResultPanel(QGroupBox):
         self._result = None
         self._before = None
         self._after = None
+        self._before_profile = None
+        self._after_profile = None
         self.before_view.clear("Run the sample to see the unfiltered hillshade.")
         self.after_view.clear("Run the sample to see the filtered hillshade.")
         self.profile_chart.clear()
+        self.profile_hover_label.setText(HOVER_HINT)
         self.profile_label.setText("Run a sample to compare before/after profiles.")
         self.result_label.setText("—")
         self.accept_button.setEnabled(False)
@@ -174,16 +191,20 @@ class TuningResultPanel(QGroupBox):
         b_elev, b_nodata, b_step = self._before
         before_profile = sample_profile(b_elev, b_nodata, start, end, cell_size=b_step)
         series = [("Before (all points)", before_profile, "#64748b")]
+        self._before_profile = before_profile
+        self._after_profile = None
         self.before_view.set_profile_line(start, end)
         if self._after is not None:
             a_elev, a_nodata, a_step = self._after
             after_profile = sample_profile(a_elev, a_nodata, start, end, cell_size=a_step)
             series.append(("After (filtered)", after_profile, "#1f5f99"))
+            self._after_profile = after_profile
             self.after_view.set_profile_line(start, end)
             after_high = after_profile.max_elevation
         else:
             after_high = None
         self.profile_chart.set_series(series)
+        self.profile_hover_label.setText(HOVER_HINT)
         before_high = before_profile.max_elevation
         parts = [f"Profile length {before_profile.length_m:.1f} m"]
         if before_high is not None:
@@ -194,3 +215,30 @@ class TuningResultPanel(QGroupBox):
             parts.append(f"outlier reduction {before_high - after_high:+.2f} m")
         parts.append(f"NoData {before_profile.nodata_fraction * 100:.1f}%")
         self.profile_label.setText("  ·  ".join(parts))
+
+    def _on_profile_hover(self, distance_m: object) -> None:
+        if distance_m is None or self._before_profile is None:
+            self.before_view.set_hover_point(None)
+            self.after_view.set_hover_point(None)
+            self.profile_hover_label.setText(HOVER_HINT)
+            return
+        before = sample_at_distance(self._before_profile, float(distance_m))
+        after = (
+            sample_at_distance(self._after_profile, float(distance_m))
+            if self._after_profile is not None
+            else None
+        )
+        if before is None:
+            self.before_view.set_hover_point(None)
+            self.after_view.set_hover_point(None)
+            return
+        point = (before.col, before.row)
+        self.before_view.set_hover_point(point)
+        self.after_view.set_hover_point(point if after is not None else None)
+        before_text = f"{before.elevation_m:.2f} m" if before.elevation_m is not None else "NoData"
+        parts = [f"Distance {before.distance_m:.2f} m", f"before {before_text}"]
+        if after is not None:
+            after_text = f"{after.elevation_m:.2f} m" if after.elevation_m is not None else "NoData"
+            parts.append(f"after {after_text}")
+        parts.append(f"pixel ({before.col:.1f}, {before.row:.1f})")
+        self.profile_hover_label.setText("  ·  ".join(parts))

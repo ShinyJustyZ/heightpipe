@@ -15,6 +15,19 @@ def test_settings_defaults_match_plan():
     assert s.resampling == "near"
     assert s.workers is None
     assert s.resolution == 256
+    assert s.verify_mode == "full"
+    assert s.basemap_enabled is True
+
+
+@pytest.mark.parametrize("mode", ["full", "fast", "skip"])
+def test_settings_verify_mode_and_basemap_roundtrip(tmp_path, mode):
+    path = tmp_path / "settings.json"
+    original = Settings(verify_mode=mode, basemap_enabled=False)
+    save(path, original)
+    loaded = load(path)
+    assert loaded.verify_mode == mode
+    assert loaded.basemap_enabled is False
+    assert loaded.to_dict()["verify_mode"] == mode
 
 
 def test_settings_roundtrip_in_temp_dir(tmp_path):
@@ -104,6 +117,9 @@ def test_load_invalid_value_raises_config_error(tmp_path):
         (dict(workers=0), "workers"),
         (dict(resolution=0), "resolution"),
         (dict(resolution=256.0), "resolution"),
+        (dict(verify_mode="quick"), "verify_mode"),
+        (dict(verify_mode=None), "verify_mode"),
+        (dict(basemap_enabled="yes"), "basemap_enabled"),
     ],
 )
 def test_settings_reject_invalid_values(kwargs, fragment):

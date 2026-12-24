@@ -31,6 +31,8 @@ from heightpipe.gui.controllers.verify_controller import (
     build_browser_rows,
     filter_browser_rows,
     format_report_summary,
+    ok_tile_count,
+    sort_browser_rows,
     verify_inputs_from_state,
     verify_task,
 )
@@ -223,6 +225,57 @@ def test_verify_controller_browser_rows_filters_and_summary():
         ),
         _plan(),
     ).startswith("minX: 11.8")
+
+
+def test_verify_controller_ok_filter_and_sorting():
+    report = _report()
+    rows = build_browser_rows(report)
+    assert [row.rel for row in filter_browser_rows(rows, "ok")] == [
+        "1/0/0.png",
+        "1/1/0.png",
+        "1/2/0.png",
+    ]
+    assert ok_tile_count(report) == 3
+    assert "OK 3" in format_report_summary(report)
+
+    # Status ascending puts OK tiles first, then skipped-empty, then issues (stable order).
+    ascending = sort_browser_rows(rows, "status")
+    assert [row.status for row in ascending] == [
+        "ok",
+        "ok",
+        "ok",
+        "skipped_empty",
+        "corrupt",
+        "missing",
+        "unexpected",
+    ]
+    descending = sort_browser_rows(rows, "status", descending=True)
+    assert [row.status for row in descending][:3] == ["unexpected", "missing", "corrupt"]
+    # Sorting by OK count / status is stable (equal keys keep the input order).
+    assert [row.rel for row in sort_browser_rows(rows, "status")[:3]] == [
+        "1/0/0.png",
+        "1/1/0.png",
+        "1/2/0.png",
+    ]
+
+    by_error = sort_browser_rows(rows, "source_error", descending=True)
+    assert [row.source_max_error for row in by_error[:4]] == [0.12, 0.003, 0.002, None]
+    assert [row.rel for row in by_error[3:]] == [
+        "1/3/0.png",
+        "1/4/0.png",
+        "1/6/0.png",
+        "1/5/0.png",
+    ]
+    by_tile = sort_browser_rows(rows, "rel")
+    assert [row.rel for row in by_tile] == sorted(row.rel for row in rows)
+    by_nodata = sort_browser_rows(rows, "nodata")
+    assert by_nodata[3].status == "corrupt"  # missing numeric values always sort last
+    assert by_nodata[-1].status == "skipped_empty"
+    assert sort_browser_rows(rows, "unknown") == rows
+    # Round-trip: descending then descending again reproduces ascending for non-null keys.
+    assert [row.rel for row in sort_browser_rows(by_tile, "rel", descending=True)] == list(
+        reversed([row.rel for row in by_tile])
+    )
 
 
 def test_verify_controller_fallback_rows_and_task(tmp_path):

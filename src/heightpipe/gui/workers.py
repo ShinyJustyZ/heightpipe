@@ -376,25 +376,27 @@ if QT_AVAILABLE:
             super().__init__(parent)
             self._thread: QThread | None = None
             self._worker: _TaskWorker | None = None
+            self._running = False
 
         @property
         def is_running(self) -> bool:
-            return self._thread is not None
+            return self._running
 
         def start(self, task: TaskCallable, kind: str) -> None:
             """Start task(progress, cancel_token) on a fresh worker thread."""
-            if self.is_running:
+            if self._running:
                 raise RuntimeError("a task is already running")
             thread = QThread(self)
             worker = _TaskWorker(task, kind)
             worker.moveToThread(thread)
             thread.started.connect(worker.run)
-            worker.signals.progress.connect(self.progress)
+            worker.signals.progress.connect(self._on_worker_progress)
             worker.signals.finished.connect(self._on_finished)
-            thread.finished.connect(worker.deleteLater)
+            thread.finished.connect(self._on_thread_finished)
             thread.finished.connect(thread.deleteLater)
             self._thread = thread
             self._worker = worker
+            self._running = True
             thread.start()
 
         def cancel(self) -> None:
@@ -403,20 +405,43 @@ if QT_AVAILABLE:
                 self._worker.cancel()
 
         def wait(self, timeout_ms: int = 10000) -> bool:
-            """Block until the worker thread finishes (used on shutdown)."""
-            if self._thread is None:
+            """Block until the worker thread finishes (used on shutdown only)."""
+            thread = self._thread
+            if thread is None:
                 return True
-            return bool(self._thread.wait(int(timeout_ms)))
+            thread.quit()
+            return bool(thread.wait(int(timeout_ms)))
+
+        @Slot(object)
+        def _on_worker_progress(self, event: object) -> None:
+            # Ignore late queued progress from an already finished/replaced worker.
+            worker = self._worker
+            if worker is not None and self.sender() is worker.signals:
+                self.progress.emit(event)
 
         @Slot(object)
         def _on_finished(self, outcome: WorkerOutcome) -> None:
+            # Never block the GUI thread here (no thread.wait()): just ask the worker
+            # thread's event loop to quit and let QThread.finished clean it up.
+            worker = self._worker
             thread = self._thread
-            self._thread = None
+            if worker is not None and self.sender() is not worker.signals:
+                return
+            self._running = False
             self._worker = None
+            if worker is not None:
+                worker.signals.progress.disconnect(self._on_worker_progress)
+                worker.signals.finished.disconnect(self._on_finished)
+                worker.deleteLater()
             if thread is not None:
                 thread.quit()
-                thread.wait(10000)
             self.finished.emit(outcome)
+
+        @Slot()
+        def _on_thread_finished(self) -> None:
+            thread = self.sender()
+            if thread is self._thread:
+                self._thread = None
 
 
 __all__ = [

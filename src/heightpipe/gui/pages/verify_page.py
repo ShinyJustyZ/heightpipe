@@ -27,6 +27,7 @@ from heightpipe.gui.controllers.verify_controller import (
     build_browser_rows,
     filter_browser_rows,
     format_report_summary,
+    sort_browser_rows,
     verify_inputs_from_state,
     verify_task,
 )
@@ -35,6 +36,16 @@ from heightpipe.gui.state import WizardState
 from heightpipe.gui.widgets.wrapping import relayout
 from heightpipe.gui.workers import TaskController, WorkerOutcome, format_progress, progress_percent
 from heightpipe.pipeline.verify_stage import VerifyReport
+
+# Column order of the per-tile browser table and its pure sort keys.
+TABLE_SORT_KEYS = ("rel", "status", "source_error", "qet1_error", "nodata", "elevation", "reason")
+# Fixed widths avoid QHeaderView.ResizeToContents recomputing size hints for every cell,
+# which froze the GUI for minutes when refilling thousands of tile rows (KI-14).
+TABLE_COLUMN_WIDTHS = (170, 92, 108, 124, 74, 132, 220)
+
+
+def _status_text(status: str) -> str:
+    return "OK" if status == "ok" else status.replace("_", " ")
 
 
 class VerifyPage(WizardPage):
@@ -47,6 +58,9 @@ class VerifyPage(WizardPage):
         self.controller.finished.connect(self._on_outcome)
         self._report: VerifyReport | None = None
         self._rows: list[TileBrowserRow] = []
+        self._displayed_rows: list[TileBrowserRow] = []
+        self._sort_column = "status"
+        self._sort_descending = False
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(24, 16, 24, 16)
@@ -132,13 +146,24 @@ class VerifyPage(WizardPage):
         self.table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
         self.table.verticalHeader().setVisible(False)
         header = self.table.horizontalHeader()
-        header.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
-        header.setSectionResizeMode(0, QHeaderView.ResizeMode.Interactive)
-        header.setSectionResizeMode(6, QHeaderView.ResizeMode.Stretch)
-        self.table.setColumnWidth(0, 170)
+        header.setSectionsClickable(True)
+        header.setSortIndicatorShown(True)
+        header.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
+        header.setStretchLastSection(True)
+        for column, width in enumerate(TABLE_COLUMN_WIDTHS):
+            self.table.setColumnWidth(column, width)
+        header.setSortIndicator(1, Qt.SortOrder.AscendingOrder)
+        header.sectionClicked.connect(self._on_header_clicked)
         self.table.setMinimumHeight(240)
         self.table.itemSelectionChanged.connect(self._on_row_selected)
         browser_layout.addWidget(self.table)
+        sort_hint = QLabel(
+            "Click a column header to sort (Status ascending lists OK tiles first; click again "
+            "to reverse). Use the filter to show only OK tiles."
+        )
+        sort_hint.setObjectName("hintLabel")
+        sort_hint.setWordWrap(True)
+        browser_layout.addWidget(sort_hint)
         self.row_detail_label = QLabel("Select a tile row to inspect its full path and reason.")
         self.row_detail_label.setObjectName("hintLabel")
         self.row_detail_label.setWordWrap(True)
@@ -165,10 +190,20 @@ class VerifyPage(WizardPage):
         if report is None:
             self._report = None
             self._rows = []
-            self.summary_label.setText(
-                "No verification report yet. Run the pipeline on step 4, then verify its output "
-                "— or click Run verification if the tiles already exist."
-            )
+            self._displayed_rows = []
+            last_run = self.state.last_run
+            if last_run is not None and getattr(last_run, "verify_mode", "full") == "skip":
+                message = (
+                    "Verification was skipped for the last run (verify_mode=skip). The tiles "
+                    "and bounds.txt were written — click Run verification again to check them "
+                    "now (full check, including source error sampling)."
+                )
+            else:
+                message = (
+                    "No verification report yet. Run the pipeline on step 4, then verify its "
+                    "output — or click Run verification if the tiles already exist."
+                )
+            self.summary_label.setText(message)
             self.table.setRowCount(0)
             self.count_label.setText("No tile records yet.")
             self.row_detail_label.setText("")
@@ -205,43 +240,67 @@ class VerifyPage(WizardPage):
         self._sync_buttons(busy=self.controller.is_running)
         relayout(self)
 
+    def _on_header_clicked(self, section: int) -> None:
+        if not 0 <= section < len(TABLE_SORT_KEYS):
+            return
+        column = TABLE_SORT_KEYS[section]
+        if column == self._sort_column:
+            self._sort_descending = not self._sort_descending
+        else:
+            self._sort_column = column
+            self._sort_descending = False
+        order = (
+            Qt.SortOrder.DescendingOrder if self._sort_descending else Qt.SortOrder.AscendingOrder
+        )
+        self.table.horizontalHeader().setSortIndicator(section, order)
+        self._apply_filter()
+
     def _apply_filter(self, *_args: object) -> None:
         key = str(self.filter_combo.currentData() or "all")
         rows = filter_browser_rows(self._rows, key)
+        rows = sort_browser_rows(rows, self._sort_column, descending=self._sort_descending)
+        self._displayed_rows = rows
         self.count_label.setText(f"Showing {len(rows)} of {len(self._rows)} tile records")
         self.table.setUpdatesEnabled(False)
-        self.table.setRowCount(len(rows))
-        for row_index, row in enumerate(rows):
-            values = [
-                row.rel,
-                row.status.replace("_", " "),
-                f"{row.source_max_error:.4f}" if row.source_max_error is not None else "—",
-                f"{row.qet1_grid_error:.6f}" if row.qet1_grid_error is not None else "—",
-                f"{row.nodata_fraction * 100:.1f}%" if row.nodata_fraction is not None else "—",
-                (
-                    f"{row.min_elevation:.2f}..{row.max_elevation:.2f}"
-                    if row.min_elevation is not None and row.max_elevation is not None
-                    else "—"
-                ),
-                row.reason or row.status,
-            ]
-            for col, text in enumerate(values):
-                item = QTableWidgetItem(text)
-                item.setToolTip(text)
-                self.table.setItem(row_index, col, item)
-        self.table.setUpdatesEnabled(True)
+        self.table.blockSignals(True)
+        try:
+            self.table.setRowCount(len(rows))
+            for row_index, row in enumerate(rows):
+                values = [
+                    row.rel,
+                    _status_text(row.status),
+                    f"{row.source_max_error:.4f}" if row.source_max_error is not None else "—",
+                    f"{row.qet1_grid_error:.6f}" if row.qet1_grid_error is not None else "—",
+                    (
+                        f"{row.nodata_fraction * 100:.1f}%"
+                        if row.nodata_fraction is not None
+                        else "—"
+                    ),
+                    (
+                        f"{row.min_elevation:.2f}..{row.max_elevation:.2f}"
+                        if row.min_elevation is not None and row.max_elevation is not None
+                        else "—"
+                    ),
+                    row.reason or _status_text(row.status),
+                ]
+                for col, text in enumerate(values):
+                    item = QTableWidgetItem(text)
+                    item.setToolTip(text)
+                    self.table.setItem(row_index, col, item)
+        finally:
+            self.table.blockSignals(False)
+            self.table.setUpdatesEnabled(True)
         self.row_detail_label.setText("Select a tile row to inspect its full path and reason.")
 
     def _on_row_selected(self) -> None:
         selected = self.table.selectionModel().selectedRows()
         if not selected:
             return
-        key = str(self.filter_combo.currentData() or "all")
         row_index = selected[0].row()
-        rows = filter_browser_rows(self._rows, key)
+        rows = self._displayed_rows
         if 0 <= row_index < len(rows):
             row = rows[row_index]
-            detail = f"{row.rel} — {row.status}"
+            detail = f"{row.rel} — {_status_text(row.status)}"
             if row.reason:
                 detail += f"\n{row.reason}"
             self.row_detail_label.setText(detail)

@@ -152,6 +152,78 @@ def test_cli_run_and_verify_end_to_end(make_geotiff, tmp_path, capsys):
     capsys.readouterr()
 
 
+def test_verify_modes_fast_skip_and_cli_flags(make_geotiff, tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("HEIGHTPIPE_CONFIG_DIR", str(tmp_path / "cfg"))
+    source = _make_source(make_geotiff, tmp_path)
+    out = tmp_path / "modes"
+    fast = run_pipeline(
+        source, out, None, Settings(workers=1, verify_mode="fast"), name="Fast", zoom=8
+    )
+    assert fast.ok and fast.verify is not None and fast.verify.ok
+    assert fast.verify_mode == "fast" and fast.verify.source_max_error is None
+    assert fast.verify.actual_tiles == fast.plan.tile_count
+    assert all(tile.source_max_error is None for tile in fast.verify.tiles)
+    assert any("fast verification" in message for message in fast.messages)
+    assert fast.verify.qet1_max_error is None
+
+    skip = run_pipeline(
+        source, out, None, Settings(workers=1, verify_mode="skip"), name="Skip", zoom=8
+    )
+    assert skip.ok and skip.verify is None and skip.verify_mode == "skip" and skip.verify_skipped
+    assert skip.bounds_file is not None and (out / "Skip" / "bounds.txt").is_file()
+    assert any("verification skipped" in message for message in skip.messages)
+    payload = skip.to_dict()
+    assert payload["verify"] is None and payload["verify_mode"] == "skip"
+
+    rc = cli.main(
+        [
+            "run",
+            "--source",
+            str(source),
+            "--out",
+            str(out),
+            "--name",
+            "CliSkip",
+            "--zoom",
+            "8",
+            "--workers",
+            "1",
+            "--no-verify",
+            "--json",
+        ]
+    )
+    payload = json.loads(capsys.readouterr().out)
+    assert rc == 0 and payload["verify"] is None and payload["verify_mode"] == "skip"
+    rc = cli.main(
+        [
+            "run",
+            "--source",
+            str(source),
+            "--out",
+            str(out),
+            "--name",
+            "CliFast",
+            "--zoom",
+            "8",
+            "--workers",
+            "1",
+            "--verify-mode",
+            "fast",
+            "--json",
+        ]
+    )
+    payload = json.loads(capsys.readouterr().out)
+    assert rc == 0 and payload["verify_mode"] == "fast"
+    assert payload["verify"]["ok"] and payload["verify"]["source_max_error"] is None
+    # A skipped dataset can still be verified later with the standalone verify command.
+    rc = cli.main(["verify", "--dataset", str(out / "Skip"), "--json"])
+    verified = json.loads(capsys.readouterr().out)
+    assert rc == 0 and verified["ok"]
+    rc = cli.main(["run", "--source", str(source), "--out", str(out), "--name", "x", "--no-verify"])
+    assert rc == 0
+    capsys.readouterr()
+
+
 def test_cli_prepare_then_tile_resume_and_verify(make_geotiff, tmp_path, capsys):
     source = _make_source(make_geotiff, tmp_path)
     work = tmp_path / "work"

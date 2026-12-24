@@ -40,6 +40,7 @@ class TileView(QWidget):
         self._message_detail = ""
         self._profile_start: tuple[float, float] | None = None
         self._profile_end: tuple[float, float] | None = None
+        self._hover_point: tuple[float, float] | None = None
         self._drag_mode: str | None = None
         self._drag_start: tuple[float, float] | None = None
         self._drag_current: tuple[float, float] | None = None
@@ -65,6 +66,7 @@ class TileView(QWidget):
         self._hillshade_only = bool(hillshade_only)
         self._profile_start = None
         self._profile_end = None
+        self._hover_point = None
         self._render_current()
         self.reset_view()
 
@@ -116,6 +118,7 @@ class TileView(QWidget):
         self._nodata = None
         self._profile_start = None
         self._profile_end = None
+        self._hover_point = None
         self._message_title = title
         self._message_detail = detail
         self.update()
@@ -130,6 +133,14 @@ class TileView(QWidget):
         """Draw a persistent profile line between image-space (col, row) coordinates."""
         self._profile_start = start
         self._profile_end = end
+        self.update()
+
+    def set_hover_point(self, point: tuple[float, float] | None) -> None:
+        """Draw a marker at an image-space (col, row) point (profile hover sync), or clear it."""
+        point = (float(point[0]), float(point[1])) if point is not None else None
+        if point == self._hover_point:
+            return
+        self._hover_point = point
         self.update()
 
     @property
@@ -309,4 +320,12 @@ class TileView(QWidget):
             painter.setPen(QPen(QColor("#0f172a"), 1))
             for point in (p1, p2):
                 painter.drawEllipse(point, 3.5, 3.5)
+        if self._hover_point is not None:
+            hover = self._image_to_widget(self._hover_point)
+            painter.setPen(QPen(QColor("#ffffff"), 2))
+            painter.setBrush(QColor("#f97316"))
+            painter.drawEllipse(hover, 5.0, 5.0)
+            painter.setPen(QPen(QColor("#f97316"), 1.5))
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawEllipse(hover, 9.0, 9.0)
         painter.end()

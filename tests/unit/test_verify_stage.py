@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 
 from heightpipe.config.settings import Settings
+from heightpipe.core.errors import HeightPipeError
 from heightpipe.core.models import Bounds, TileRange
 from heightpipe.formats.registry import get_format
 from heightpipe.pipeline.bounds_out import write_bounds
@@ -83,6 +84,26 @@ def test_verify_treats_state_recorded_empty_tiles_as_skipped(tmp_path):
     assert report.ok, report.issues
     assert report.actual_tiles == 1 and report.skipped_empty == 1
     assert report.missing == []
+
+
+def test_verify_check_source_false_skips_source_sampling(tmp_path, caplog):
+    import logging
+
+    settings = Settings(output_format="png", resolution=16)
+    out, plan, fmt = _make_dataset(tmp_path, "png", settings)
+    missing_vrt = tmp_path / "does_not_exist.vrt"
+    with caplog.at_level(logging.INFO, logger="heightpipe"):
+        report = verify_dataset(
+            out, plan, "png", settings, source_path=missing_vrt, check_source=False
+        )
+    assert report.ok, report.issues
+    assert report.source_max_error is None
+    assert report.actual_tiles == 2
+    messages = [record.getMessage() for record in caplog.records]
+    assert any("source sampling skipped (fast mode)" in message for message in messages)
+    # With source sampling enabled the missing VRT would have failed before decoding.
+    with pytest.raises((HeightPipeError, RuntimeError, OSError)):
+        verify_dataset(out, plan, "png", settings, source_path=missing_vrt, check_source=True)
 
 
 def test_verify_emits_progress_logs_and_honours_cancel(tmp_path, caplog):

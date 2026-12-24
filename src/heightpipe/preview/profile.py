@@ -167,6 +167,39 @@ def sample_profile(
     )
 
 
+def sample_at_distance(profile: Profile, distance_m: float) -> ProfileSample | None:
+    """Interpolate a profile at a distance along the line (None for empty profiles).
+
+    Image-space (col, row) is interpolated linearly between the two nearest samples so a hover
+    readout can be synchronised with a marker on the linked tile/map view.
+    """
+    samples = profile.samples
+    if not samples or not math.isfinite(distance_m):
+        return None
+    target = max(0.0, min(float(profile.length_m), float(distance_m)))
+    count = len(samples)
+    if count == 1 or profile.length_m <= 0.0:
+        first = samples[0]
+        return ProfileSample(
+            distance_m=target,
+            elevation_m=first.elevation_m,
+            col=first.col,
+            row=first.row,
+            nodata=first.nodata,
+        )
+    position = target / profile.length_m * (count - 1)
+    low = min(count - 2, max(0, int(math.floor(position))))
+    high = min(count - 1, low + 1)
+    frac = position - low
+    start, end = samples[low], samples[high]
+    col = start.col + (end.col - start.col) * frac
+    row = start.row + (end.row - start.row) * frac
+    if start.elevation_m is None or end.elevation_m is None:
+        return ProfileSample(distance_m=target, elevation_m=None, col=col, row=row, nodata=True)
+    elevation = start.elevation_m + (end.elevation_m - start.elevation_m) * frac
+    return ProfileSample(distance_m=target, elevation_m=elevation, col=col, row=row, nodata=False)
+
+
 def profile_from_tile(tile: Any, start: tuple[float, float], end: tuple[float, float]) -> Profile:
     """Sample a profile directly from a preview TilePreview-like object."""
     return sample_profile(tile.elev, tile.nodata, start, end)
@@ -187,5 +220,6 @@ __all__ = [
     "ProfileSample",
     "default_profile_line",
     "profile_from_tile",
+    "sample_at_distance",
     "sample_profile",
 ]

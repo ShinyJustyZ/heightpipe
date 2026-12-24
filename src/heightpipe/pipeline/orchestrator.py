@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from heightpipe.config.settings import Settings
-from heightpipe.core.errors import HeightPipeError
+from heightpipe.core.errors import HeightPipeError, TilingError
 from heightpipe.core.events import CancelToken, ProgressCallback, emit_progress
 from heightpipe.core.paths import dataset_dir, validate_dataset_name
 from heightpipe.lidar.options import LidarOptions
@@ -33,6 +34,12 @@ class RunResult:
     tiling: TilingResult | None = None
     verify: VerifyReport | None = None
     messages: list[str] = field(default_factory=list)
+    verify_mode: str = "full"
+
+    @property
+    def verify_skipped(self) -> bool:
+        """True when post-run verification was skipped by configuration."""
+        return self.verify_mode == "skip"
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -44,6 +51,7 @@ class RunResult:
             "prepare": self.prepare.to_dict(),
             "tiling": self.tiling.to_dict() if self.tiling else None,
             "verify": self.verify.to_dict() if self.verify else None,
+            "verify_mode": self.verify_mode,
             "messages": list(self.messages),
         }
 
@@ -52,6 +60,24 @@ def default_work_dir(out_root: Path | str, source_dir: Path | str, name: str | N
     """Return the hidden default working directory <out>/.heightpipe/<name>."""
     dataset_name = validate_dataset_name(name if name is not None else Path(source_dir).name)
     return Path(out_root) / ".heightpipe" / dataset_name
+
+
+def ensure_output_root(out_root: Path) -> None:
+    """Fail fast with a readable error when the output root cannot hold the run output."""
+    if out_root.exists() and not out_root.is_dir():
+        raise TilingError(
+            f"output path {out_root} exists and is not a folder — choose a writable output "
+            "folder for --out"
+        )
+    try:
+        out_root.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=out_root, prefix=".hp_write_", delete=True):
+            pass
+    except OSError as exc:
+        raise TilingError(
+            f"output folder {out_root} is not writable: {exc} — choose a writable output "
+            "folder or check its permissions"
+        ) from exc
 
 
 def run_pipeline(
@@ -76,6 +102,9 @@ def run_pipeline(
 
     Pass `prepared` (from an earlier prepare_dataset call) to skip re-running prepare.
     """
+    settings.validate()
+    if cancel_token is not None:
+        cancel_token.raise_if_cancelled()
     source = Path(source_dir)
     out = Path(out_root)
     if prepared is not None:
@@ -115,6 +144,7 @@ def run_pipeline(
         )
     if cancel_token is not None:
         cancel_token.raise_if_cancelled()
+    ensure_output_root(out)
     emit_progress(progress, STAGE_NAME, 1, 4, "tile")
     job = TileJob(
         dataset_dir=out_dataset,
@@ -147,6 +177,16 @@ def run_pipeline(
         result.messages.append(f"failed to write bounds.txt: {exc}")
         emit_progress(progress, STAGE_NAME, 4, 4, "bounds failed")
         return result
+    mode = settings.verify_mode
+    if mode == "skip":
+        result.verify_mode = mode
+        result.ok = True
+        result.messages.append(
+            "post-run verification skipped (verify_mode=skip); run verification later from "
+            "the Verify report page or the verify command"
+        )
+        emit_progress(progress, STAGE_NAME, 4, 4, "verification skipped")
+        return result
     emit_progress(progress, STAGE_NAME, 3, 4, "verify")
     report = verify_dataset(
         out_dataset,
@@ -154,11 +194,18 @@ def run_pipeline(
         settings.output_format,
         settings,
         source_path=prepared.dem_vrt,
+        check_source=(mode == "full"),
         progress=progress,
         cancel_token=cancel_token,
     )
     result.verify = report
+    result.verify_mode = mode
     result.ok = report.ok
+    if mode == "fast":
+        result.messages.append(
+            "fast verification: bounds/layout/decode/NoData checked; source error sampling "
+            "skipped (run verify again from the Verify report page for the full check)"
+        )
     if not report.ok:
         result.messages.extend(report.issues)
     emit_progress(progress, STAGE_NAME, 4, 4, "run complete" if result.ok else "verify failed")

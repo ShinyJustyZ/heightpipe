@@ -26,6 +26,25 @@ RASTER_EXTENSIONS = (".tif", ".tiff", ".img")
 ALLOWED_RESAMPLING = ("near", "bilinear", "cubic", "lanczos", "average")
 ALLOWED_OUTPUT_FORMATS = ("png", "qet1")
 
+# Post-run verification mode: full = decode + bounds/layout + source sampling,
+# fast = decode + bounds/layout only, skip = no automatic verification.
+VERIFY_FULL = "full"
+VERIFY_FAST = "fast"
+VERIFY_SKIP = "skip"
+ALLOWED_VERIFY_MODES = (VERIFY_FULL, VERIFY_FAST, VERIFY_SKIP)
+DEFAULT_VERIFY_MODE = VERIFY_FULL
+
+# Optional online basemap layer in the GUI map views (falls back to a plain grid offline).
+DEFAULT_BASEMAP_ENABLED = True
+BASEMAP_URL_TEMPLATE = "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+BASEMAP_ATTRIBUTION = "© OpenStreetMap contributors"
+BASEMAP_MAX_ZOOM = 19
+DEFAULT_ZSTD_HINT = (
+    "zstd level 1–22 (default 3) only controls compression: lower = faster tiling and larger "
+    "QET1 files, higher = smaller files but slower. Tile precision is unchanged; 1–5 = fast, "
+    "3 = balanced default, 9–12 = smaller, 13+ = slow."
+)
+
 LIDAR_EXTENSIONS = (".las", ".laz")
 DEFAULT_LIDAR_GRID_STEP = 1.0
 DEFAULT_LIDAR_NODATA = -32768.0

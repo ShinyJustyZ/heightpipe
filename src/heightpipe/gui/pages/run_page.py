@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import time
+from dataclasses import replace
 
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QCheckBox,
+    QComboBox,
     QGroupBox,
     QHBoxLayout,
     QLabel,
@@ -127,6 +129,28 @@ class RunPage(WizardPage):
         self.resume_hint.setWordWrap(True)
         layout.addWidget(self.resume_hint)
 
+        verify_group = QGroupBox("Post-run verification")
+        verify_layout = QVBoxLayout(verify_group)
+        verify_row = QHBoxLayout()
+        verify_row.addWidget(QLabel("After tiling:"))
+        self.verify_mode_combo = QComboBox()
+        self.verify_mode_combo.addItem(
+            "Full — bounds/layout/decode + source error sampling (default)", "full"
+        )
+        self.verify_mode_combo.addItem(
+            "Fast — bounds/layout/decode/NoData, no source sampling", "fast"
+        )
+        self.verify_mode_combo.addItem("Skip — no automatic verification", "skip")
+        self.verify_mode_combo.currentIndexChanged.connect(self._on_verify_mode_changed)
+        verify_row.addWidget(self.verify_mode_combo, 1)
+        verify_layout.addLayout(verify_row)
+        self.verify_mode_hint = QLabel()
+        self.verify_mode_hint.setObjectName("hintLabel")
+        self.verify_mode_hint.setWordWrap(True)
+        verify_layout.addWidget(self.verify_mode_hint)
+        layout.addWidget(verify_group)
+        self._updating_verify_mode = False
+
         self.result_group = QGroupBox("Result")
         result_layout = QVBoxLayout(self.result_group)
         self.result_label = QLabel("—")
@@ -187,7 +211,35 @@ class RunPage(WizardPage):
             f"Format: {fmt.upper()}  ·  Zoom: {zoom}  ·  {tiles}  ·  "
             f"Workers: {self.state.settings.workers or 'auto'}"
         )
+        self._sync_verify_mode()
         self._sync_buttons(running=self.controller.is_running)
+
+    def _sync_verify_mode(self) -> None:
+        """Reflect state.settings.verify_mode in the combo and its inline explanation."""
+        mode = self.state.settings.verify_mode
+        self._updating_verify_mode = True
+        index = self.verify_mode_combo.findData(mode)
+        if index >= 0:
+            self.verify_mode_combo.setCurrentIndex(index)
+        self._updating_verify_mode = False
+        hints = {
+            "full": "Full (default, same as before): checks bounds.txt, expected/missing/"
+            "corrupt tiles, decodes every tile, then samples the source DEM to report each "
+            "tile's elevation round-trip error. Slowest.",
+            "fast": "Fast: checks bounds.txt, layout, decodes every tile and reports NoData % "
+            "and QET1 precision, but skips the slow source-DEM sampling (no round-trip error).",
+            "skip": "Skip: writes tiles + bounds.txt with no automatic verification. Run it "
+            "later on the Verify report page (Run verification again) or with the verify "
+            "command.",
+        }
+        self.verify_mode_hint.setText(hints.get(mode, hints["full"]))
+
+    def _on_verify_mode_changed(self, *_args: object) -> None:
+        if self._updating_verify_mode:
+            return
+        mode = str(self.verify_mode_combo.currentData() or "full")
+        self.state.settings = replace(self.state.settings, verify_mode=mode)
+        self._sync_verify_mode()
 
     def on_enter(self) -> None:
         super().on_enter()
@@ -317,9 +369,16 @@ class RunPage(WizardPage):
         self.progress_bar.setValue(100)
         self._percent = 100
         verify_ok = result is not None and result.verify is not None and result.verify.ok
-        self.status_label.setText(
-            "Run complete — verify OK." if verify_ok else "Run complete — review the result."
-        )
+        verify_mode = getattr(result, "verify_mode", "full")
+        if result is not None and result.verify is None and verify_mode == "skip":
+            self.status_label.setText(
+                "Run complete — verification skipped; verify later on the Verify report page."
+            )
+        elif verify_ok:
+            suffix = " (fast mode)." if verify_mode == "fast" else "."
+            self.status_label.setText("Run complete — verify OK" + suffix)
+        else:
+            self.status_label.setText("Run complete — review the result.")
         if result is not None:
             text = summarize_run_result(result, self.state.settings.output_format)
         else:

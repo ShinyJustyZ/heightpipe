@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -32,8 +34,14 @@ from heightpipe.pipeline.preview_stage import (
     DatasetPreviewModel,
     build_preview_model,
 )
-from heightpipe.preview.profile import sample_profile
+from heightpipe.pipeline.source_footprint import (
+    compute_source_footprints,
+    format_footprint_caption,
+)
+from heightpipe.preview.profile import Profile, sample_at_distance, sample_profile
 from heightpipe.preview.tiles import TilePreview, load_tile
+
+HOVER_HINT = "Hover the chart to read the elevation and highlight the point on the tile."
 
 
 class PreviewPage(WizardPage):
@@ -43,6 +51,8 @@ class PreviewPage(WizardPage):
         super().__init__(state, parent)
         self._model: DatasetPreviewModel | None = None
         self._tile: TilePreview | None = None
+        self._footprints: tuple = ()
+        self._profile: Profile | None = None
         layout = QVBoxLayout(self)
         layout.setContentsMargins(24, 16, 24, 16)
         layout.setSpacing(8)
@@ -68,6 +78,24 @@ class PreviewPage(WizardPage):
         self.map_view = MapView()
         self.map_view.tileClicked.connect(self._on_tile_clicked)
         summary_layout.addWidget(self.map_view)
+        map_controls = QHBoxLayout()
+        self.map_basemap_check = QCheckBox("Basemap (OpenStreetMap)")
+        self.map_basemap_check.setToolTip(
+            "Show OpenStreetMap tiles under the dataset grid and source footprint (cached "
+            "locally; falls back to a plain grid when offline)."
+        )
+        self.map_basemap_check.toggled.connect(self._on_basemap_toggled)
+        self.map_reset_button = QPushButton("Reset map view (R)")
+        self.map_reset_button.clicked.connect(lambda: self.map_view.fit_view())
+        map_controls.addWidget(self.map_basemap_check)
+        map_controls.addWidget(self.map_reset_button)
+        map_controls.addStretch(1)
+        summary_layout.addLayout(map_controls)
+        self.map_bounds_label = QLabel("")
+        self.map_bounds_label.setObjectName("hintLabel")
+        self.map_bounds_label.setWordWrap(True)
+        self.map_bounds_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        summary_layout.addWidget(self.map_bounds_label)
         self.entry_label = QLabel("")
         self.entry_label.setObjectName("hintLabel")
         self.entry_label.setWordWrap(True)
@@ -98,7 +126,12 @@ class PreviewPage(WizardPage):
         profile_group = QGroupBox("Cross-section profile")
         profile_layout = QVBoxLayout(profile_group)
         self.profile_chart = ProfileChart()
+        self.profile_chart.hovered.connect(self._on_profile_hover)
         profile_layout.addWidget(self.profile_chart)
+        self.profile_hover_label = QLabel(HOVER_HINT)
+        self.profile_hover_label.setObjectName("hintLabel")
+        self.profile_hover_label.setWordWrap(True)
+        profile_layout.addWidget(self.profile_hover_label)
         self.profile_label = QLabel(
             "Drag left-to-right on a preview tile to sample elevation along the drawn line."
         )
@@ -132,8 +165,10 @@ class PreviewPage(WizardPage):
     def refresh(self) -> None:
         self._model = None
         self._tile = None
+        self._profile = None
         self.tile_view.clear()
         self.profile_chart.clear()
+        self.profile_hover_label.setText(HOVER_HINT)
         self.entry_label.setText("")
         self.tile_details.setText("—")
         try:
@@ -141,25 +176,49 @@ class PreviewPage(WizardPage):
         except (HeightPipeError, OSError, ValueError) as exc:
             self.summary_label.setText(f"Preview is unavailable: {exc}")
             self.map_view.set_model(None)
+            self.map_bounds_label.setText("")
+            self._footprints = ()
             return
         if model is None:
             self.summary_label.setText(
                 "No prepared DEM yet — prepare the DEM on step 2 and run the pipeline first."
             )
             self.map_view.set_model(None)
+            self.map_bounds_label.setText("")
+            self._footprints = ()
             return
         self._model = model
+        self._footprints = compute_source_footprints(
+            self.state.inspection, fallback=model.plan.bounds
+        )
         self.summary_label.setText(format_preview_summary(model))
+        self._sync_basemap_controls()
         relayout(self)
         entries = {(entry.x, entry.y) for entry in model.entries}
         selected = self.state.preview_tile
         if selected not in entries:
             selected = default_preview_tile(model)
-        self.map_view.set_model(model, selected)
+        self.map_view.set_model(model, selected, footprints=self._footprints)
+        self.map_bounds_label.setText(
+            f"Label: Zoom {model.zoom} tile grid · dataset bounds (gold) · "
+            f"{format_footprint_caption(self._footprints)}"
+        )
+        relayout(self)
         if selected is not None:
             self._select_tile(selected[0], selected[1])
         else:
             self.tile_view.show_message("No tiles in this plan.")
+
+    def _sync_basemap_controls(self) -> None:
+        enabled = bool(self.state.settings.basemap_enabled)
+        self.map_basemap_check.blockSignals(True)
+        self.map_basemap_check.setChecked(enabled)
+        self.map_basemap_check.blockSignals(False)
+        self.map_view.set_basemap(enabled)
+
+    def _on_basemap_toggled(self, checked: bool) -> None:
+        self.state.settings = replace(self.state.settings, basemap_enabled=bool(checked))
+        self.map_view.set_basemap(bool(checked))
 
     # ------------------------------------------------------------------ tile selection
     def _on_tile_clicked(self, x: int, y: int) -> None:
@@ -174,7 +233,9 @@ class PreviewPage(WizardPage):
             return
         self.state.preview_tile = (x, y)
         self.map_view.set_selected((x, y))
+        self._profile = None
         self.profile_chart.clear()
+        self.profile_hover_label.setText(HOVER_HINT)
         self.tile_view.set_profile_line(None, None)
         if entry.status != STATUS_READY or entry.path is None:
             detail = format_entry_details(entry)
@@ -233,13 +294,37 @@ class PreviewPage(WizardPage):
         self.tile_view.set_profile_line(
             (float(start[0]), float(start[1])), (float(end[0]), float(end[1]))
         )
+        self._profile = profile
         self.profile_chart.set_series([("Elevation", profile, "#1f5f99")])
+        self.profile_hover_label.setText(HOVER_HINT)
         low = f"{profile.min_elevation:.3f}" if profile.min_elevation is not None else "—"
         high = f"{profile.max_elevation:.3f}" if profile.max_elevation is not None else "—"
         self.profile_label.setText(
             f"Line length {profile.length_m:.2f} m  ·  elevation {low}..{high} m  ·  "
             f"NoData {profile.nodata_fraction * 100:.1f}% of samples"
         )
+
+    def _on_profile_hover(self, distance_m: object) -> None:
+        if self._profile is None or distance_m is None:
+            self.tile_view.set_hover_point(None)
+            self.profile_hover_label.setText(HOVER_HINT)
+            return
+        sample = sample_at_distance(self._profile, float(distance_m))
+        if sample is None:
+            self.tile_view.set_hover_point(None)
+            return
+        self.tile_view.set_hover_point((sample.col, sample.row))
+        if sample.elevation_m is None:
+            self.profile_hover_label.setText(
+                f"Distance {sample.distance_m:.2f} m  ·  NoData  ·  pixel "
+                f"({sample.col:.1f}, {sample.row:.1f})"
+            )
+        else:
+            self.profile_hover_label.setText(
+                f"Distance {sample.distance_m:.2f} m  ·  elevation "
+                f"{sample.elevation_m:.3f} m  ·  pixel ({sample.col:.1f}, {sample.row:.1f})  ·  "
+                "marker shown on the tile and map"
+            )
 
     # ------------------------------------------------------------------ wizard hooks
     def validate(self) -> str | None:

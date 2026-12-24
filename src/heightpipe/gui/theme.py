@@ -28,9 +28,10 @@ QLabel#statusLabel { color: #16324f; background-color: transparent; font-weight:
 QLabel#statusLabel[tone="error"] { color: #b42318; }
 QLabel#statusLabel[tone="ok"] { color: #1a7f37; }
 QGroupBox { background-color: #ffffff; border: 1px solid #d7dde5; border-radius: 6px;
-            margin-top: 10px; padding: 8px 10px 8px 10px; }
-QGroupBox::title { subcontrol-origin: margin; left: 12px; padding: 0 4px;
-                   color: #16324f; background-color: transparent; font-weight: 700; }
+            margin-top: 0px; padding: 26px 10px 10px 10px; }
+QGroupBox::title { subcontrol-origin: border; subcontrol-position: top left; left: 12px;
+                   top: 7px; padding: 0px 2px; color: #16324f; background-color: transparent;
+                   font-weight: 700; }
 QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox, QPlainTextEdit {
     background-color: #ffffff; border: 1px solid #c3cbd6; border-radius: 4px;
     padding: 4px 6px; min-height: 20px;

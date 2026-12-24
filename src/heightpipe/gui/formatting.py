@@ -212,17 +212,25 @@ def summarize_run_result(result: object, format_name: str = "") -> str:
             lines.append(f"  … and {len(result.tiling.failures) - 10} more failure(s)")
     if result.bounds_file is not None:
         lines.append(f"bounds.txt: {result.bounds_file}")
+    verify_mode = getattr(result, "verify_mode", "full")
     if result.verify is not None:
         report = result.verify
+        mode_note = "  ·  fast mode (source sampling skipped)" if verify_mode == "fast" else ""
         lines.append(
             f"Verify: {'OK' if report.ok else 'FAILED'}  ·  tiles "
             f"{report.actual_tiles}/{report.expected_tiles} "
             f"(skipped empty {report.skipped_empty})  ·  NoData {report.nodata_fraction * 100:.1f}%"
+            f"{mode_note}"
         )
         if report.qet1_max_error is not None:
             lines.append(f"QET1 max error: {report.qet1_max_error:.4f} m")
         if report.issues:
             lines.extend(f"  issue: {issue}" for issue in report.issues)
+    elif verify_mode == "skip":
+        lines.append(
+            "Verify: skipped (verify_mode=skip) — run it later from the Verify report page "
+            "or the verify command."
+        )
     for message in result.messages:
         lines.append(f"Note: {message}")
     return "\n".join(lines)

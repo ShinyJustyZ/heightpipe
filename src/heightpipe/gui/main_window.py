@@ -285,6 +285,7 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage(self._settings_summary())
             current = self._current_page()
             if current in (
+                self.inspect_page,
                 self.zoom_page,
                 self.run_page,
                 self.lidar_page,

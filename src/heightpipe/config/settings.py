@@ -29,6 +29,8 @@ class Settings:
     workers: int | None = None
     resolution: int = defaults.DEFAULT_RESOLUTION
     lidar_config: dict[str, Any] = field(default_factory=dict)
+    verify_mode: str = defaults.DEFAULT_VERIFY_MODE
+    basemap_enabled: bool = defaults.DEFAULT_BASEMAP_ENABLED
 
     def __post_init__(self) -> None:
         self.validate()
@@ -71,6 +73,13 @@ class Settings:
             raise ConfigError(
                 f"lidar_config must be a JSON object, got {type(self.lidar_config).__name__}"
             )
+        if self.verify_mode not in defaults.ALLOWED_VERIFY_MODES:
+            raise ConfigError(
+                f"verify_mode must be one of {defaults.ALLOWED_VERIFY_MODES}, "
+                f"got {self.verify_mode!r}"
+            )
+        if not isinstance(self.basemap_enabled, bool):
+            raise ConfigError(f"basemap_enabled must be a boolean, got {self.basemap_enabled!r}")
 
     def to_dict(self) -> dict[str, Any]:
         """Return a plain dict suitable for JSON serialization."""

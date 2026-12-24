@@ -164,6 +164,40 @@ def test_summarize_run_result_with_failures_and_verify():
     assert "Note: note" in text
 
 
+def test_summarize_run_result_verify_skip_and_fast_modes():
+    base = SimpleNamespace(
+        dataset_dir=Path("out/demo"),
+        plan=SimpleNamespace(zoom=15, tile_count=4),
+        tiling=None,
+        bounds_file=Path("out/demo/bounds.txt"),
+        verify=None,
+        messages=("post-run verification skipped (verify_mode=skip)",),
+        verify_mode="skip",
+    )
+    skipped = summarize_run_result(base, "png")
+    assert "Verify: skipped (verify_mode=skip)" in skipped
+    assert "Note: post-run verification skipped (verify_mode=skip)" in skipped
+
+    fast = SimpleNamespace(
+        **{
+            **base.__dict__,
+            "verify": SimpleNamespace(
+                ok=True,
+                actual_tiles=4,
+                expected_tiles=4,
+                skipped_empty=0,
+                nodata_fraction=0.0,
+                qet1_max_error=None,
+                issues=(),
+            ),
+            "messages": ("fast verification: source sampling skipped",),
+            "verify_mode": "fast",
+        }
+    )
+    text = summarize_run_result(fast, "png")
+    assert "Verify: OK" in text and "fast mode (source sampling skipped)" in text
+
+
 def _raster_info(tmp_path: Path, *, epsg: int | None, nodata: float | None, flipped: bool):
     return RasterInfo(
         path=tmp_path / "dem.tif",

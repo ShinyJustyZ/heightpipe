@@ -8,6 +8,7 @@ from pathlib import Path
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QButtonGroup,
+    QCheckBox,
     QFormLayout,
     QGroupBox,
     QHBoxLayout,
@@ -24,7 +25,11 @@ from heightpipe.config import settings as settings_io
 from heightpipe.core.errors import HeightPipeError
 from heightpipe.gui.pages.base import WizardPage
 from heightpipe.gui.state import WizardState
-from heightpipe.pipeline.planning import PlanEstimate, estimate_plan
+from heightpipe.gui.widgets.map_view import MapView
+from heightpipe.gui.widgets.wrapping import relayout
+from heightpipe.pipeline.planning import PlanEstimate, build_tile_plan, estimate_plan
+from heightpipe.pipeline.preview_stage import build_preview_model
+from heightpipe.pipeline.source_footprint import SourceFootprint, compute_source_footprints
 from heightpipe.util.humanize import format_bytes
 
 
@@ -37,6 +42,7 @@ class ZoomPage(WizardPage):
         self._error: str | None = None
         self._updating = False
         self._qet1_available = settings_io.qet1_available()
+        self._footprints: tuple[SourceFootprint, ...] = ()
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(24, 16, 24, 16)
@@ -92,6 +98,31 @@ class ZoomPage(WizardPage):
         estimate_form.addRow("Estimated output size:", self.size_label)
         estimate_form.addRow("", self.size_hint)
         layout.addWidget(estimate_group)
+
+        map_group = QGroupBox("Planned map (before run)")
+        map_layout = QVBoxLayout(map_group)
+        self.map_view = MapView()
+        self.map_view.setMinimumHeight(220)
+        map_layout.addWidget(self.map_view)
+        self.map_caption_label = QLabel("—")
+        self.map_caption_label.setObjectName("hintLabel")
+        self.map_caption_label.setWordWrap(True)
+        self.map_caption_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        map_layout.addWidget(self.map_caption_label)
+        map_controls = QHBoxLayout()
+        self.basemap_check = QCheckBox("Basemap (OpenStreetMap)")
+        self.basemap_check.setToolTip(
+            "Show OpenStreetMap tiles under the planned tile grid and source footprint (cached "
+            "locally; falls back to a plain grid when offline)."
+        )
+        self.basemap_check.toggled.connect(self._on_basemap_toggled)
+        self.map_reset_button = QPushButton("Reset map view (R)")
+        self.map_reset_button.clicked.connect(lambda: self.map_view.fit_view())
+        map_controls.addWidget(self.basemap_check)
+        map_controls.addWidget(self.map_reset_button)
+        map_controls.addStretch(1)
+        map_layout.addLayout(map_controls)
+        layout.addWidget(map_group)
 
         format_group = QGroupBox("Output format")
         format_layout = QVBoxLayout(format_group)
@@ -161,8 +192,17 @@ class ZoomPage(WizardPage):
             self._estimate = None
             self._error = "Prepare the DEM on the previous page first."
             self._show_estimate_error()
+            self.map_view.set_model(None)
+            self.map_caption_label.setText("—")
             self._updating = False
             return
+        self._footprints = compute_source_footprints(
+            self.state.inspection, fallback=prepared.bounds
+        )
+        self.basemap_check.blockSignals(True)
+        self.basemap_check.setChecked(bool(self.state.settings.basemap_enabled))
+        self.basemap_check.blockSignals(False)
+        self.map_view.set_basemap(bool(self.state.settings.basemap_enabled))
         self.zoom_spin.setEnabled(True)
         self.suggested_button.setEnabled(True)
         self.png_radio.setEnabled(True)
@@ -259,7 +299,34 @@ class ZoomPage(WizardPage):
             qet1_scale=int(self.scale_spin.value()),
             zstd_level=int(self.zstd_spin.value()),
         )
+        self._update_planned_map(prepared.bounds, zoom, fmt)
         self.changed.emit()
+
+    def _update_planned_map(self, bounds, zoom: int, fmt: str) -> None:
+        try:
+            plan = build_tile_plan(bounds, zoom)
+            model = build_preview_model(self.state.dataset_dir(), plan, fmt)
+        except (HeightPipeError, ValueError) as exc:
+            self.map_view.set_model(None)
+            self.map_caption_label.setText(f"Planned map unavailable: {exc}")
+            return
+        self.map_view.set_model(model, footprints=self._footprints, planned=True)
+        footprint_text = ""
+        if self._footprints:
+            names = ", ".join(item.label for item in self._footprints[:4])
+            if len(self._footprints) > 4:
+                names += f", … (+{len(self._footprints) - 4} more)"
+            footprint_text = f"\nSource files: {len(self._footprints)} — {names}"
+        self.map_caption_label.setText(
+            f"Planned tile grid at zoom {zoom}: {plan.tile_count} tiles "
+            f"({plan.tile_range.columns} × {plan.tile_range.rows}) · "
+            f"Bounds (WGS84): {plan.bounds.format_bounds_txt()}{footprint_text}"
+        )
+        relayout(self)
+
+    def _on_basemap_toggled(self, checked: bool) -> None:
+        self.state.settings = replace(self.state.settings, basemap_enabled=bool(checked))
+        self.map_view.set_basemap(bool(checked))
 
     def _show_estimate_error(self) -> None:
         self.tiles_label.setText("—")

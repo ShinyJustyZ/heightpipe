@@ -15,7 +15,14 @@ def apply_wrapping_label_policy(root: QWidget) -> None:
     """
     for label in root.findChildren(QLabel):
         if label.wordWrap():
-            label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+            # Keep heightForWidth set: dropping it (setSizePolicy(Ignored, Preferred)) made
+            # QFormLayout/QVBoxLayout reserve only one line for wrapped hint labels, which
+            # clipped/overlapped rows in the Settings dialog.
+            policy = QSizePolicy(label.sizePolicy())
+            policy.setHorizontalPolicy(QSizePolicy.Policy.Ignored)
+            policy.setVerticalPolicy(QSizePolicy.Policy.Preferred)
+            policy.setHeightForWidth(True)
+            label.setSizePolicy(policy)
 
 
 def relayout(widget: QWidget) -> None:

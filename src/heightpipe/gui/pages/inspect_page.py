@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -31,7 +33,8 @@ from heightpipe.gui.formatting import (
 )
 from heightpipe.gui.pages.base import WizardPage
 from heightpipe.gui.state import WizardState
-from heightpipe.gui.widgets.wrapping import scroll_into_view
+from heightpipe.gui.widgets.source_footprint_panel import SourceFootprintPanel
+from heightpipe.gui.widgets.wrapping import relayout, scroll_into_view
 from heightpipe.gui.workers import (
     TaskController,
     WorkerOutcome,
@@ -41,6 +44,7 @@ from heightpipe.gui.workers import (
     progress_percent,
 )
 from heightpipe.pipeline.inspect_stage import InputInspection
+from heightpipe.pipeline.source_footprint import compute_source_footprints
 
 LIDAR_ENGINE_ITEMS = (
     ("laspy — classified points (default)", "laspy"),
@@ -119,6 +123,11 @@ class InspectPage(WizardPage):
         self.files_table.setFixedHeight(86)
         files_layout.addWidget(self.files_table)
         layout.addWidget(files_group)
+
+        self.footprint_panel = SourceFootprintPanel()
+        self.footprint_panel.setVisible(False)
+        self.footprint_panel.basemapToggled.connect(self._on_basemap_toggled)
+        layout.addWidget(self.footprint_panel)
 
         fixes_group = QGroupBox("Optional fixes (only if something is wrong)")
         fixes_layout = QVBoxLayout(fixes_group)
@@ -257,7 +266,12 @@ class InspectPage(WizardPage):
         self._fixes_form.setRowVisible(self._crs_row_widget, False)
         self._fixes_form.setRowVisible(self._nodata_row_widget, False)
         self._fixes_form.setRowVisible(self.flip_hint, False)
+        self.footprint_panel.setVisible(False)
+        self.footprint_panel.clear()
         self._sync_fix_enabled()
+
+    def _on_basemap_toggled(self, checked: bool) -> None:
+        self.state.settings = replace(self.state.settings, basemap_enabled=bool(checked))
 
     def _sync_fix_enabled(self) -> None:
         inspection = self.state.inspection
@@ -321,6 +335,13 @@ class InspectPage(WizardPage):
                 f"Class 2 (ground) points in the source: {ground} of {total}. "
                 "Change the ground classification field to use other codes."
             )
+        footprints = compute_source_footprints(inspection)
+        self.footprint_panel.set_footprints(
+            footprints, basemap=bool(self.state.settings.basemap_enabled)
+        )
+        self.footprint_panel.setVisible(bool(footprints))
+        if footprints:
+            relayout(self)
 
     def _sync_fields_from_state(self) -> None:
         self.epsg_edit.setText(str(self.state.epsg) if self.state.epsg else "")

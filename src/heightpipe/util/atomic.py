@@ -14,10 +14,12 @@ def atomic_write_bytes(path: Path | str, data: bytes | bytearray | memoryview) -
     target.parent.mkdir(parents=True, exist_ok=True)
     tmp_path: Path | None = None
     try:
+        # Short temp prefix so long target names never push the temp name over the
+        # 255-character per-component limit on Windows.
         with tempfile.NamedTemporaryFile(
             mode="wb",
             dir=target.parent,
-            prefix=f".{target.name}.",
+            prefix=".hp_tmp_",
             suffix=".tmp",
             delete=False,
         ) as handle:

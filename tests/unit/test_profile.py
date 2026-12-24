@@ -6,6 +6,7 @@ import pytest
 from heightpipe.preview.profile import (
     default_profile_line,
     profile_from_tile,
+    sample_at_distance,
     sample_profile,
 )
 
@@ -76,3 +77,43 @@ def test_profile_handles_single_pixel_and_tile_helper():
     diagonal = profile_from_tile(tile, (0.0, 0.0), (2.0, 2.0))
     assert diagonal.max_elevation == pytest.approx(8.0)
     assert default_profile_line(5, 4) == ((0.0, 1.5), (4.0, 1.5))
+
+
+def test_sample_at_distance_interpolates_elevation_and_pixel_position():
+    elev = np.array([[0.0, 10.0, 20.0, 30.0, 40.0]])
+    profile = sample_profile(elev, start=(0.0, 0.0), end=(4.0, 0.0), cell_size=2.5)
+    # 5 samples at 0, 2.5, 5, 7.5, 10 m along the line.
+    middle = sample_at_distance(profile, 5.0)
+    assert middle is not None and middle.elevation_m == pytest.approx(20.0)
+    assert (middle.col, middle.row) == pytest.approx((2.0, 0.0))
+    quarter = sample_at_distance(profile, 1.25)
+    assert quarter is not None and quarter.elevation_m == pytest.approx(5.0)
+    assert quarter.col == pytest.approx(0.5)
+    clamped_low = sample_at_distance(profile, -5.0)
+    clamped_high = sample_at_distance(profile, 999.0)
+    assert clamped_low is not None and clamped_low.distance_m == 0.0
+    assert clamped_high is not None and clamped_high.distance_m == pytest.approx(10.0)
+    assert clamped_high.elevation_m == pytest.approx(40.0)
+    assert sample_at_distance(profile, float("nan")) is None
+
+
+def test_sample_at_distance_handles_nodata_single_sample_and_empty_profile():
+    elev = np.array([[1.0, 2.0, 3.0, 4.0]])
+    nodata = np.array([[False, True, False, False]])
+    profile = sample_profile(elev, nodata, start=(0.0, 0.0), end=(3.0, 0.0))
+    gap = sample_at_distance(profile, 1.0)
+    assert gap is not None and gap.elevation_m is None and gap.nodata
+    assert gap.col == pytest.approx(1.0)
+    single = sample_profile(np.array([[7.0]]), start=(0.0, 0.0), end=(0.0, 0.0), samples=1)
+    hit = sample_at_distance(single, 0.0)
+    assert hit is not None and hit.elevation_m == 7.0
+    empty = profile_from_tile(
+        type("T", (), {"elev": np.zeros((1, 1)), "nodata": np.ones((1, 1), bool)}),
+        (0.0, 0.0),
+        (0.0, 0.0),
+    )
+    missing = sample_at_distance(empty, 0.0)
+    assert missing is not None and missing.elevation_m is None and missing.nodata
+    from heightpipe.preview.profile import Profile
+
+    assert sample_at_distance(Profile((), 0.0, 1.0, None, None, 0.0), 0.0) is None

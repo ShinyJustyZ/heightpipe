@@ -35,6 +35,7 @@ class RasterInfo:
     nodata: float | None
     min_value: float | None
     max_value: float | None
+    extent: tuple[float, float, float, float] = (0.0, 0.0, 0.0, 0.0)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -52,6 +53,7 @@ class RasterInfo:
             "nodata": self.nodata,
             "min_value": self.min_value,
             "max_value": self.max_value,
+            "extent": list(self.extent),
         }
 
 
@@ -134,6 +136,7 @@ def inspect_raster(path: Path | str, *, compute_stats: bool = True) -> RasterInf
         present, epsg, _wkt = crs.raster_crs(source)
         nodata = band.GetNoDataValue()
         min_value, max_value = _band_min_max(band) if compute_stats else (None, None)
+        extent = extent_from_geotransform(gt, ds.RasterXSize, ds.RasterYSize)
         return RasterInfo(
             path=source,
             driver=ds.GetDriver().ShortName,
@@ -149,6 +152,7 @@ def inspect_raster(path: Path | str, *, compute_stats: bool = True) -> RasterInf
             nodata=(float(nodata) if nodata is not None else None),
             min_value=min_value,
             max_value=max_value,
+            extent=extent,
         )
     finally:
         ds = None
@@ -172,17 +176,7 @@ def inspect_rasters(
     has_missing_crs = any(not info.crs_present for info in files)
     resolution = min(min(abs(info.pixel_size_x), abs(info.pixel_size_y)) for info in files)
 
-    gdal = get_gdal()
-    extents: list[tuple[float, float, float, float]] = []
-    for info in files:
-        ds = gdal.Open(str(info.path), gdal.GA_ReadOnly)
-        if ds is None:
-            continue
-        try:
-            gt = ds.GetGeoTransform()
-            extents.append(extent_from_geotransform(gt, ds.RasterXSize, ds.RasterYSize))
-        finally:
-            ds = None
+    extents = [info.extent for info in files if any(info.extent)]
     if extents:
         extent = (
             min(e[0] for e in extents),

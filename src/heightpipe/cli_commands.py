@@ -232,10 +232,13 @@ def cmd_run(args: argparse.Namespace) -> int:
         )
     if result.bounds_file is not None:
         print(f"bounds: {result.bounds_file}")
+    if result.verify is None and result.verify_mode == "skip":
+        print("verify: skipped (verify_mode=skip; run the verify command later to check)")
     if result.verify is not None:
         report = result.verify
+        mode_note = " [fast]" if result.verify_mode == "fast" else ""
         print(
-            f"verify: {'OK' if report.ok else 'FAILED'} "
+            f"verify{mode_note}: {'OK' if report.ok else 'FAILED'} "
             f"tiles={report.actual_tiles}/{report.expected_tiles} "
             f"empty={report.skipped_empty} nodata={report.nodata_fraction * 100:.1f}%"
         )
