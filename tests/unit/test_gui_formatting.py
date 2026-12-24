@@ -7,7 +7,12 @@ from heightpipe.geo.inspect import DatasetInspection, RasterInfo
 from heightpipe.gui.formatting import (
     dataset_has_tiles,
     fixes_overview,
+    format_pixel_resolution,
     inspection_file_rows,
+    inspection_takeaway,
+    plan_estimate_stats,
+    prepared_stats,
+    run_result_stats,
     summarize_inspection,
     summarize_prepared,
     summarize_run_result,
@@ -122,8 +127,15 @@ def test_summarize_prepared_with_lidar_and_warnings(tmp_path):
         warnings=("NoData missing",),
         work_dir=tmp_path / "work",
     )
+    stats = prepared_stats(prepared)
+    assert stats == [
+        ("16", "Suggested zoom"),
+        ("1.23 m", "Ground detail"),
+        ("100.0 to 120.0 m", "Elevation range"),
+        ("3", "Fixes applied"),
+    ]
     text = summarize_prepared(prepared)
-    assert "minX: 1.0" in text and "Suggested zoom: 16" in text
+    assert "minX: 1.0" in text and "Suggested zoom" not in text
     assert "projection: 1, nodata: 2" in text and "flip" not in text
     assert "0000_cloud.tif: 24×24 cells, filled 576, z 100..117.25 m" in text
     assert "Warning: NoData missing" in text
@@ -156,9 +168,16 @@ def test_summarize_run_result_with_failures_and_verify():
         ),
         messages=("note",),
     )
+    stats = run_result_stats(result)
+    assert stats == [
+        ("3", "Tiles created"),
+        ("1", "Empty skipped"),
+        ("2.00 KB", "Output size"),
+        ("1.5 s", "Time"),
+    ]
     text = summarize_run_result(result, "qet1")
     assert "Format: QET1" in text and "Zoom: 15" in text
-    assert "written 3, empty skipped 1" in text and "failed 1" in text
+    assert "Existing kept: 0" in text and "Failed: 1" in text
     assert "failed 1/2: overflow 9000..9500" in text
     assert "Verify: OK" in text and "QET1 max error: 0.1000 m" in text
     assert "Note: note" in text
@@ -261,3 +280,72 @@ def test_dataset_has_tiles_detects_existing_output(tmp_path):
     assert dataset_has_tiles(tmp_path / "out", 16)
     assert not dataset_has_tiles(tmp_path / "out", 15)
     assert dataset_has_tiles(tmp_path / "out", None)
+
+
+def test_inspection_takeaway_and_rounded_summary(tmp_path):
+    files = tuple(
+        _raster_info(tmp_path, epsg=25833, nodata=-32767.0, flipped=False) for _index in range(2)
+    )
+    files = tuple(
+        RasterInfo(
+            **{
+                **info.__dict__,
+                "path": tmp_path / f"dem{index}.tif",
+                "width": 15010,
+                "height": 15010,
+                "min_value": -0.683482,
+                "max_value": 121.161,
+            }
+        )
+        for index, info in enumerate(files)
+    )
+    dataset = DatasetInspection(
+        source_dir=tmp_path,
+        files=files,
+        common_epsg=25833,
+        crs_consistent=True,
+        has_missing_crs=False,
+        resolution=1.0,
+        extent=(500000.0, 6700000.0, 515000.0, 6730000.0),
+        min_value=-0.683482,
+        max_value=121.161,
+    )
+    inspection = InputInspection(source_dir=tmp_path, raster=dataset, lidar=None)
+    assert inspection_takeaway(inspection) == (
+        "2 terrain files covering ~15 × 30 km, 1 m detail, ready to tile"
+    )
+    details = summarize_inspection(inspection)
+    assert "Elevation range: -0.7 m to 121.2 m" in details
+    assert "121.161" not in details
+
+    missing_crs = DatasetInspection(
+        source_dir=tmp_path,
+        files=files,
+        common_epsg=None,
+        crs_consistent=False,
+        has_missing_crs=True,
+        resolution=1.0,
+        extent=dataset.extent,
+        min_value=-0.683482,
+        max_value=121.161,
+    )
+    inspection_bad = InputInspection(source_dir=tmp_path, raster=missing_crs, lidar=None)
+    assert inspection_takeaway(inspection_bad).endswith("enter the EPSG code below to continue")
+
+
+def test_plan_and_resolution_helpers():
+    assert format_pixel_resolution(1.226, 1.0) == "1.23 m per pixel (near your 1.0 m source)"
+    assert "coarser" in format_pixel_resolution(5.0, 1.0)
+    assert "finer" in format_pixel_resolution(0.5, 1.0)
+    estimate = SimpleNamespace(
+        tile_count=5500,
+        columns=80,
+        rows=69,
+        ground_resolution_m=1.226,
+        estimated_bytes=154000000,
+    )
+    stats = plan_estimate_stats(estimate, "png")
+    assert stats[0] == ("5,500", "Planned tiles")
+    assert stats[1] == ("80 × 69", "Tile grid")
+    assert stats[2] == ("1.23 m", "Per pixel")
+    assert stats[3][1] == "Estimated size (PNG)"

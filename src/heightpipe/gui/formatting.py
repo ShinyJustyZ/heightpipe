@@ -1,4 +1,4 @@
-"""Pure text summaries for the GUI pages (no Qt; unit-testable)."""
+"""Pure text summaries and stat-chip data for the GUI pages (no Qt; unit-testable)."""
 
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ KIND_LABELS = {
     "mixed": "Raster DEM(s) + LiDAR point cloud(s)",
 }
 TILE_SUFFIXES = {".png", ".qet1"}
+GEOGRAPHIC_EPSG = {4258, 4267, 4269, 4283, 4322, 4326, 4979}
 
 
 @dataclass(frozen=True)
@@ -97,8 +98,61 @@ def _fmt_coord(value: float) -> str:
     return f"{value:.6g}"
 
 
+def _fmt_km(value_m: float) -> str:
+    km = value_m / 1000.0
+    return f"{km:.0f}" if km >= 10 else f"{km:.1f}"
+
+
+def _extent_span_text(extent: tuple[float, float, float, float], epsg: int | None) -> str:
+    dx = abs(float(extent[2]) - float(extent[0]))
+    dy = abs(float(extent[3]) - float(extent[1]))
+    if dx <= 0.0 and dy <= 0.0:
+        return ""
+    looks_geographic = (
+        epsg in GEOGRAPHIC_EPSG
+        if epsg is not None
+        else max(abs(extent[0]), abs(extent[2])) <= 180
+        and max(abs(extent[1]), abs(extent[3])) <= 90
+        and max(dx, dy) <= 10
+    )
+    if looks_geographic:
+        return f"{dx:.2f}° × {dy:.2f}°"
+    if max(dx, dy) >= 1000.0:
+        return f"~{_fmt_km(dx)} × {_fmt_km(dy)} km"
+    if max(dx, dy) >= 10.0:
+        return f"~{dx:.0f} × {dy:.0f} m"
+    return f"{dx:.1f} × {dy:.1f} m"
+
+
+def inspection_takeaway(inspection: InputInspection) -> str:
+    """Plain one-line lead sentence for the source summary card."""
+    raster_n = len(inspection.raster.files) if inspection.raster is not None else 0
+    lidar_n = len(inspection.lidar.files) if inspection.lidar is not None else 0
+    parts: list[str] = []
+    if raster_n:
+        parts.append(f"{raster_n} terrain file{'s' if raster_n != 1 else ''}")
+    if lidar_n:
+        parts.append(f"{lidar_n} LiDAR cloud{'s' if lidar_n != 1 else ''}")
+    files_text = " + ".join(parts) if parts else "No files"
+    span = _extent_span_text(inspection.extent, inspection.common_epsg)
+    covered = f" covering {span}" if span else ""
+    detail_parts: list[str] = []
+    if inspection.raster is not None:
+        detail_parts.append(f"{inspection.raster.resolution:g} m detail")
+    if inspection.lidar is not None:
+        detail_parts.append(f"{inspection.lidar.total_points:,} LiDAR points")
+    detail_text = f", {', '.join(detail_parts)}" if detail_parts else ""
+    base = f"{files_text}{covered}{detail_text}"
+    overview = fixes_overview(inspection)
+    if overview.needs_epsg:
+        return f"{base} — enter the EPSG code below to continue"
+    if overview.needs_nodata:
+        return f"{base} — set a NoData value below to continue"
+    return f"{base}, ready to tile"
+
+
 def summarize_inspection(inspection: InputInspection) -> str:
-    """Multi-line summary of an InputInspection for the inspect page."""
+    """Multi-line secondary details of an InputInspection (muted under the takeaway)."""
     raster_n = len(inspection.raster.files) if inspection.raster is not None else 0
     lidar_n = len(inspection.lidar.files) if inspection.lidar is not None else 0
     extent = inspection.extent
@@ -111,12 +165,15 @@ def summarize_inspection(inspection: InputInspection) -> str:
     ]
     if inspection.raster is not None:
         raster = inspection.raster
-        lines.append(f"Raster resolution: {raster.resolution:g} (source CRS units)")
+        lines.append(f"Raster detail: {raster.resolution:g} m per pixel (source CRS units)")
         if raster.min_value is not None and raster.max_value is not None:
-            lines.append(f"Elevation range: {raster.min_value:g} .. {raster.max_value:g}")
+            lines.append(f"Elevation range: {raster.min_value:.1f} m to {raster.max_value:.1f} m")
     if inspection.lidar is not None:
         lidar = inspection.lidar
-        lines.append(f"LiDAR points: {lidar.total_points}  (z {lidar.min_z:g} .. {lidar.max_z:g})")
+        lines.append(
+            f"LiDAR points: {lidar.total_points:,}  "
+            f"(elevation {lidar.min_z:.1f} m to {lidar.max_z:.1f} m)"
+        )
     return "\n".join(lines)
 
 
@@ -132,10 +189,11 @@ def inspection_file_rows(inspection: InputInspection) -> list[tuple[str, str, st
                 issues.append("flipped — fixed on working copy")
             if info.nodata is None:
                 issues.append("missing NoData")
+            nodata = f"{info.nodata:g}" if info.nodata is not None else "none"
             details = (
-                f"{info.width}×{info.height}, {info.bands} band(s), {info.dtype}, "
-                f"px ({info.pixel_size_x:g}, {info.pixel_size_y:g}), "
-                f"EPSG:{info.epsg}, NoData:{info.nodata}"
+                f"{info.width}×{info.height} px · {info.dtype} · "
+                f"{info.pixel_size_x:g}×{info.pixel_size_y:g} px · EPSG:{info.epsg} · "
+                f"NoData:{nodata}"
             )
             rows.append((info.path.name, details, ", ".join(issues) or "OK"))
     if inspection.lidar is not None:
@@ -158,17 +216,23 @@ def inspection_file_rows(inspection: InputInspection) -> list[tuple[str, str, st
     return rows
 
 
-def summarize_prepared(result: PrepareResult) -> str:
-    """Multi-line summary of a PrepareResult for the inspect page."""
-    lines = [
-        f"Bounds (WGS84): {result.bounds.format_bounds_txt()}",
-        f"Suggested zoom: {result.suggested_zoom}  ·  DEM resolution: "
-        f"{result.resolution_m:.3f} m/px",
-    ]
+def prepared_stats(result: PrepareResult) -> list[tuple[str, str]]:
+    """Headline chip values for the Prepared DEM card."""
+    elevation = "—"
     if result.elevation is not None:
-        lines.append(
-            f"Elevation range: {result.elevation.min_value} .. {result.elevation.max_value} m"
-        )
+        elevation = f"{result.elevation.min_value:.1f} to {result.elevation.max_value:.1f} m"
+    total_fixes = sum(int(count) for _name, count in result.fixes.items() if count)
+    return [
+        (str(result.suggested_zoom), "Suggested zoom"),
+        (f"{result.resolution_m:.2f} m", "Ground detail"),
+        (elevation, "Elevation range"),
+        ("None" if total_fixes == 0 else f"{total_fixes:,}", "Fixes applied"),
+    ]
+
+
+def summarize_prepared(result: PrepareResult) -> str:
+    """Quiet secondary details of a PrepareResult for the inspect page."""
+    lines = [f"Bounds (WGS84): {result.bounds.format_bounds_txt()}"]
     applied = [f"{name}: {count}" for name, count in result.fixes.items() if count]
     lines.append(
         "Fixes applied to working copies: " + (", ".join(applied) if applied else "none needed")
@@ -192,8 +256,51 @@ def summarize_prepared(result: PrepareResult) -> str:
     return "\n".join(lines)
 
 
+def plan_estimate_stats(estimate: object, fmt: str) -> list[tuple[str, str]]:
+    """Headline chip values for the Zoom & format plan estimate."""
+    return [
+        (f"{estimate.tile_count:,}", "Planned tiles"),
+        (f"{estimate.columns} × {estimate.rows}", "Tile grid"),
+        (f"{estimate.ground_resolution_m:.2f} m", "Per pixel"),
+        (format_bytes(estimate.estimated_bytes), f"Estimated size ({fmt.upper()})"),
+    ]
+
+
+def format_pixel_resolution(ground_resolution_m: float, source_resolution_m: float | None) -> str:
+    """Plain-language ground resolution line, e.g. '1.23 m per pixel (near your 1.0 m source)'."""
+    if source_resolution_m is not None and source_resolution_m > 0:
+        ratio = ground_resolution_m / source_resolution_m
+        source = f"{source_resolution_m:.1f}"
+        if 0.75 <= ratio <= 1.35:
+            qualifier = f"near your {source} m source"
+        elif ratio < 0.75:
+            qualifier = f"finer than your {source} m source"
+        else:
+            qualifier = f"coarser than your {source} m source"
+        return f"{ground_resolution_m:.2f} m per pixel ({qualifier})"
+    return f"{ground_resolution_m:.2f} m per pixel"
+
+
+def run_result_stats(result: object) -> list[tuple[str, str]]:
+    """Headline chip values for the Run result card."""
+    if result.tiling is None:
+        return [
+            (f"{result.plan.tile_count:,}", "Planned tiles"),
+            ("—", "Tiles created"),
+            ("—", "Output size"),
+            ("—", "Time"),
+        ]
+    stats = result.tiling.stats
+    return [
+        (f"{stats.tiles_written:,}", "Tiles created"),
+        (f"{stats.tiles_skipped_empty:,}", "Empty skipped"),
+        (format_bytes(stats.bytes_written), "Output size"),
+        (f"{result.tiling.elapsed_s:.1f} s", "Time"),
+    ]
+
+
 def summarize_run_result(result: object, format_name: str = "") -> str:
-    """Multi-line summary of a pipeline RunResult for the run page."""
+    """Quiet secondary details of a pipeline RunResult for the run page."""
     lines = [f"Output: {result.dataset_dir}"]
     format_text = f"Format: {format_name.upper()}  ·  " if format_name else ""
     lines.append(
@@ -202,9 +309,7 @@ def summarize_run_result(result: object, format_name: str = "") -> str:
     if result.tiling is not None:
         stats = result.tiling.stats
         lines.append(
-            f"Tiles: written {stats.tiles_written}, empty skipped {stats.tiles_skipped_empty}, "
-            f"existing {stats.tiles_skipped_existing}, failed {stats.tiles_failed}  ·  "
-            f"{format_bytes(stats.bytes_written)} in {result.tiling.elapsed_s:.1f}s"
+            f"Existing kept: {stats.tiles_skipped_existing}  ·  Failed: {stats.tiles_failed}"
         )
         for failure in result.tiling.failures[:10]:
             lines.append(f"  failed {failure.x}/{failure.y}: {failure.reason}")

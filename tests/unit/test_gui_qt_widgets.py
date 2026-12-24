@@ -237,8 +237,11 @@ def test_settings_dialog_roundtrip_verify_mode_basemap_and_lidar_config(
     try:
         assert dialog.verify_combo.currentData() == "fast"
         assert not dialog.basemap_check.isChecked()
-        assert "zstd level 1" in dialog.zstd_hint.text()
         assert "Tile precision is unchanged" in dialog.zstd_hint.text()
+        assert "zstd level 1" in dialog.zstd_hint.toolTip()
+        assert "Full compares each tile" in dialog.verify_hint.text()
+        assert "Slowest" not in dialog.verify_hint.text()
+        assert "bounds.txt" in dialog.verify_combo.toolTip()
         dialog.verify_combo.setCurrentIndex(dialog.verify_combo.findData("skip"))
         dialog.basemap_check.setChecked(True)
         dialog.tile_url_edit.setText("https://tiles.example.org/{z}/{x}/{y}.png")

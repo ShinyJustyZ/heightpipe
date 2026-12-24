@@ -29,6 +29,12 @@ def test_stylesheet_covers_theme_regressions():
         "QSpinBox::down-arrow:disabled",
         "QScrollBar::handle:vertical",
         "QMessageBox",
+        'QLabel#statusBanner[tone="ok"]',
+        "QFrame#statChip",
+        'QLabel#stepPill[state="active"]',
+        'QFrame#formatCard[selected="true"]',
+        "QSlider::handle:horizontal",
+        "QGroupBox#boundsCard",
     ]
     for snippet in expected:
         assert snippet in qss, f"stylesheet is missing: {snippet}"

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Qt, QTimer
+from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -26,12 +27,16 @@ from heightpipe.core.errors import HeightPipeError
 from heightpipe.gui.formatting import (
     fixes_overview,
     inspection_file_rows,
+    inspection_takeaway,
+    prepared_stats,
     summarize_inspection,
     summarize_prepared,
 )
 from heightpipe.gui.pages.base import WizardPage
 from heightpipe.gui.state import WizardState
 from heightpipe.gui.widgets.footprint_view import FootprintView
+from heightpipe.gui.widgets.stat_chips import StatChips
+from heightpipe.gui.widgets.status_pill import StatusBanner, StatusPillDelegate
 from heightpipe.gui.widgets.wrapping import relayout, scroll_into_view
 from heightpipe.gui.workers import (
     TaskController,
@@ -80,9 +85,7 @@ class InspectPage(WizardPage):
         intro.setObjectName("pageIntro")
         layout.addWidget(intro)
 
-        self.status_label = QLabel("Waiting for a source folder…")
-        self.status_label.setObjectName("statusLabel")
-        self.status_label.setWordWrap(True)
+        self.status_label = StatusBanner("Waiting for a source folder…")
         layout.addWidget(self.status_label)
 
         self.inspect_row = QWidget()
@@ -102,7 +105,13 @@ class InspectPage(WizardPage):
 
         summary_group = QGroupBox("Source summary")
         summary_layout = QVBoxLayout(summary_group)
+        summary_layout.setSpacing(4)
+        self.summary_headline = QLabel("—")
+        self.summary_headline.setObjectName("headlineLabel")
+        self.summary_headline.setWordWrap(True)
+        summary_layout.addWidget(self.summary_headline)
         self.summary_label = QLabel("—")
+        self.summary_label.setObjectName("detailLabel")
         self.summary_label.setWordWrap(True)
         self.summary_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         summary_layout.addWidget(self.summary_label)
@@ -114,7 +123,9 @@ class InspectPage(WizardPage):
         self.files_table.setHorizontalHeaderLabels(["File", "Details", "Issues"])
         self.files_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.files_table.setSelectionMode(QTableWidget.SelectionMode.NoSelection)
+        self.files_table.setShowGrid(False)
         self.files_table.verticalHeader().setVisible(False)
+        self.files_table.verticalHeader().setDefaultSectionSize(30)
         header = self.files_table.horizontalHeader()
         header.setStretchLastSection(False)
         header.setSectionResizeMode(0, QHeaderView.ResizeMode.Interactive)
@@ -122,6 +133,9 @@ class InspectPage(WizardPage):
         header.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
         self.files_table.setColumnWidth(0, 180)
         self.files_table.setFixedHeight(86)
+        self.files_table.setItemDelegateForColumn(
+            2, StatusPillDelegate(self.files_table, kind="files")
+        )
         files_layout.addWidget(self.files_table)
         layout.addWidget(files_group)
 
@@ -232,7 +246,11 @@ class InspectPage(WizardPage):
 
         self.result_group = QGroupBox("Prepared DEM")
         result_layout = QVBoxLayout(self.result_group)
+        result_layout.setSpacing(6)
+        self.result_stats = StatChips()
+        result_layout.addWidget(self.result_stats)
         self.result_label = QLabel("—")
+        self.result_label.setObjectName("detailLabel")
         self.result_label.setWordWrap(True)
         self.result_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         result_layout.addWidget(self.result_label)
@@ -253,9 +271,12 @@ class InspectPage(WizardPage):
         self._show_prepared()
 
     def _populate_empty(self) -> None:
-        self.summary_label.setText("Inspecting…" if self.controller.is_running else "—")
+        busy_text = "Inspecting…" if self.controller.is_running else "—"
+        self.summary_headline.setText(busy_text)
+        self.summary_label.setText(busy_text)
         self.files_table.setRowCount(0)
         self.files_table.setFixedHeight(86)
+        self.result_stats.clear()
         self.result_group.setVisible(False)
         self.lidar_group.setVisible(False)
         self.crs_hint.setText("")
@@ -283,6 +304,7 @@ class InspectPage(WizardPage):
         self.prepare_button.setEnabled(bool(idle and overview is not None))
 
     def _populate_from_inspection(self, inspection: InputInspection) -> None:
+        self.summary_headline.setText(inspection_takeaway(inspection))
         self.summary_label.setText(summarize_inspection(inspection))
         rows = inspection_file_rows(inspection)
         self.files_table.setRowCount(len(rows))
@@ -290,11 +312,13 @@ class InspectPage(WizardPage):
             for col, text in enumerate((name, details, issues)):
                 item = QTableWidgetItem(text)
                 item.setToolTip(text)
+                if col == 1:
+                    item.setForeground(QColor("#64748b"))
                 self.files_table.setItem(row_index, col, item)
-        header_height = max(30, self.files_table.horizontalHeader().sizeHint().height())
-        row_height = max(28, self.files_table.verticalHeader().defaultSectionSize())
-        table_height = header_height + max(1, len(rows)) * row_height + 10
-        self.files_table.setFixedHeight(max(86, min(230, table_height)))
+        header_height = max(34, self.files_table.horizontalHeader().sizeHint().height())
+        row_height = max(30, self.files_table.verticalHeader().defaultSectionSize())
+        table_height = header_height + max(1, len(rows)) * row_height + 12
+        self.files_table.setFixedHeight(max(92, min(240, table_height)))
         overview = fixes_overview(inspection)
         self.fixes_summary_label.setText(overview.summary)
         self._fixes_form.setRowVisible(self._crs_row_widget, overview.needs_epsg)
@@ -357,8 +381,10 @@ class InspectPage(WizardPage):
     def _show_prepared(self) -> None:
         prepared = self.state.prepared
         if prepared is None:
+            self.result_stats.clear()
             self.result_group.setVisible(False)
             return
+        self.result_stats.set_stats(prepared_stats(prepared))
         self.result_label.setText(summarize_prepared(prepared))
         self.result_group.setVisible(True)
 
@@ -381,7 +407,7 @@ class InspectPage(WizardPage):
     def _start_inspect(self, source_key: str, *, with_histograms: bool) -> None:
         self._populate_empty()
         self.fixes_summary_label.setText("Inspecting source files — please wait…")
-        self._set_status("Inspecting source folder…")
+        self._set_status("Inspecting source folder…", "info")
         self._set_busy(True, inspecting=True)
         self.controller.start(
             lambda progress, cancel: inspect_task(
@@ -403,7 +429,7 @@ class InspectPage(WizardPage):
         self.progress_bar.setValue(0)
         self.progress_bar.setFormat("%p%")
         self.progress_bar.setVisible(True)
-        self._set_status("Preparing DEM…")
+        self._set_status("Preparing DEM…", "info")
         self._set_busy(True)
         try:
             request = self.state.prepare_request()
@@ -419,7 +445,7 @@ class InspectPage(WizardPage):
     def _on_progress(self, event: object) -> None:
         percent = progress_percent(event)
         self.progress_bar.setValue(percent)
-        self._set_status(format_progress(event))
+        self._set_status(format_progress(event), "info")
 
     def _on_outcome(self, outcome: WorkerOutcome) -> None:
         self._set_busy(False)
@@ -430,15 +456,16 @@ class InspectPage(WizardPage):
 
     def _handle_inspect_outcome(self, outcome: WorkerOutcome) -> None:
         if outcome.cancelled:
-            self._set_status("Inspection cancelled.")
+            self._set_status("Inspection cancelled.", "warning")
             self.fixes_summary_label.setText("—")
             return
         if not outcome.ok:
             self._inspected_source = None
             self.state.inspection = None
+            self.summary_headline.setText("—")
             self.summary_label.setText("—")
             self.fixes_summary_label.setText("—")
-            self._set_status(f"Inspection failed: {outcome.error}")
+            self._set_status(f"Inspection failed: {outcome.error}", "error")
             QMessageBox.warning(self, "Inspection failed", outcome.error or "Unknown error")
             return
         inspection = outcome.payload["inspection"]
@@ -448,16 +475,18 @@ class InspectPage(WizardPage):
         self.state.prepared = None
         self._populate_from_inspection(inspection)
         self._show_prepared()
-        self._set_status("Inspection complete. Review the optional fixes, then prepare the DEM.")
+        self._set_status(
+            "✓ Inspection complete — review the optional fixes, then prepare the DEM.", "ok"
+        )
         self.changed.emit()
 
     def _handle_prepare_outcome(self, outcome: WorkerOutcome) -> None:
         if outcome.cancelled:
-            self._set_status("Preparation cancelled. No DEM was written.")
+            self._set_status("Preparation cancelled. No DEM was written.", "warning")
             self.changed.emit()
             return
         if not outcome.ok:
-            self._set_status(f"Preparation failed: {outcome.error}")
+            self._set_status(f"Preparation failed: {outcome.error}", "error")
             QMessageBox.warning(self, "Preparation failed", outcome.error or "Unknown error")
             self.changed.emit()
             return
@@ -465,12 +494,12 @@ class InspectPage(WizardPage):
         self.state.prepared = prepared
         self.state.zoom = prepared.zoom
         self._show_prepared()
-        self._set_status("DEM prepared. Click Next to choose zoom and format.")
+        self._set_status("✓ Ready — DEM prepared. Click Next to choose zoom and format.", "ok")
         QTimer.singleShot(0, lambda: scroll_into_view(self.result_group))
         self.changed.emit()
 
-    def _set_status(self, text: str) -> None:
-        self.status_label.setText(text)
+    def _set_status(self, text: str, tone: str = "neutral") -> None:
+        self.status_label.set_banner(text, tone)
 
     def _set_busy(self, busy: bool, *, inspecting: bool = False) -> None:
         self._busy = bool(busy)

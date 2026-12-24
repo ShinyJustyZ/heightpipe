@@ -6,8 +6,11 @@ import html
 import re
 
 from PySide6.QtCore import QRect, Qt, QUrl
-from PySide6.QtGui import QDesktopServices, QFontMetrics
+from PySide6.QtGui import QColor, QDesktopServices, QFontMetrics, QPalette
 from PySide6.QtWidgets import QLabel
+
+LINK_COLOR = "#93c5fd"
+_LINK_STYLE = f'style="color: {LINK_COLOR}; text-decoration: none;"'
 
 
 class MapAttribution(QLabel):
@@ -22,9 +25,13 @@ class MapAttribution(QLabel):
         self.setWordWrap(True)
         self.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         self.setStyleSheet(
-            "QLabel#mapAttribution { background-color: rgba(15, 23, 42, 200); "
-            "color: #e2e8f0; border-radius: 3px; padding: 2px 5px; }"
+            "QLabel#mapAttribution { background-color: rgba(15, 23, 42, 215); "
+            "color: #e2e8f0; border-radius: 4px; padding: 2px 6px; }"
         )
+        palette = self.palette()
+        palette.setColor(QPalette.ColorRole.Link, QColor(LINK_COLOR))
+        palette.setColor(QPalette.ColorRole.LinkVisited, QColor(LINK_COLOR))
+        self.setPalette(palette)
         self.linkActivated.connect(self._open_link)
         self._markup = ""
         self._natural_width = 0
@@ -35,7 +42,10 @@ class MapAttribution(QLabel):
         """Show the provider credit (linked when a URL is set) and optional issue link."""
         parts = [self._credit_html(str(attribution), str(attribution_url))]
         if _is_http_url(issue_url):
-            parts.append(f'<a href="{html.escape(issue_url, quote=True)}">Report a map issue</a>')
+            parts.append(
+                f'<a href="{html.escape(issue_url, quote=True)}" {_LINK_STYLE}>'
+                "Report a map issue</a>"
+            )
         self._set_markup("Basemap " + " · ".join(parts))
 
     def set_offline(self) -> None:
@@ -78,7 +88,7 @@ class MapAttribution(QLabel):
     def _credit_html(text: str, url: str) -> str:
         escaped = html.escape(text)
         if _is_http_url(url):
-            return f'<a href="{html.escape(url, quote=True)}">{escaped}</a>'
+            return f'<a href="{html.escape(url, quote=True)}" {_LINK_STYLE}>{escaped}</a>'
         return escaped
 
     def _open_link(self, url: str) -> None:

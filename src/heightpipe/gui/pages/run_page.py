@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import time
 from dataclasses import replace
+from pathlib import Path
 
-from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtCore import Qt, QTimer, QUrl, Signal
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -21,10 +23,12 @@ from PySide6.QtWidgets import (
 )
 
 from heightpipe.core.errors import HeightPipeError
-from heightpipe.gui.formatting import dataset_has_tiles, summarize_run_result
+from heightpipe.gui.formatting import dataset_has_tiles, run_result_stats, summarize_run_result
 from heightpipe.gui.pages.base import WizardPage
 from heightpipe.gui.state import WizardState
 from heightpipe.gui.widgets.map_view import MapView
+from heightpipe.gui.widgets.stat_chips import StatChips
+from heightpipe.gui.widgets.status_pill import StatusBanner
 from heightpipe.gui.widgets.wrapping import scroll_into_view
 from heightpipe.gui.workers import (
     TaskController,
@@ -88,9 +92,7 @@ class RunPage(WizardPage):
         self.progress_bar.setFormat("%p%")
         layout.addWidget(self.progress_bar)
 
-        self.status_label = QLabel("Ready to run.")
-        self.status_label.setObjectName("statusLabel")
-        self.status_label.setWordWrap(True)
+        self.status_label = StatusBanner("Ready to run.")
         layout.addWidget(self.status_label)
 
         clock_row = QHBoxLayout()
@@ -158,10 +160,24 @@ class RunPage(WizardPage):
 
         self.result_group = QGroupBox("Result")
         result_layout = QVBoxLayout(self.result_group)
+        result_layout.setSpacing(6)
+        self.result_stats = StatChips()
+        result_layout.addWidget(self.result_stats)
         self.result_label = QLabel("—")
+        self.result_label.setObjectName("detailLabel")
         self.result_label.setWordWrap(True)
         self.result_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         result_layout.addWidget(self.result_label)
+        result_actions = QHBoxLayout()
+        self.open_folder_button = QPushButton("Open output folder")
+        self.open_folder_button.setToolTip(
+            "Open the dataset output folder (bounds.txt + tile zoom folders) in the system "
+            "file manager."
+        )
+        self.open_folder_button.clicked.connect(self._open_output_folder)
+        result_actions.addWidget(self.open_folder_button)
+        result_actions.addStretch(1)
+        result_layout.addLayout(result_actions)
         self.result_group.setVisible(False)
         layout.addWidget(self.result_group)
 
@@ -219,7 +235,32 @@ class RunPage(WizardPage):
         )
         self._sync_verify_mode()
         self._sync_buttons(running=self.controller.is_running)
+        self._sync_result_folder_button()
         self._sync_map()
+
+    def _result_folder(self) -> Path | None:
+        last = self.state.last_run
+        if last is not None and getattr(last, "dataset_dir", None) is not None:
+            return Path(last.dataset_dir)
+        return None
+
+    def _sync_result_folder_button(self) -> None:
+        folder = self._result_folder()
+        self.open_folder_button.setEnabled(folder is not None and folder.is_dir())
+
+    def _open_output_folder(self) -> None:
+        folder = self._result_folder()
+        if folder is None or not folder.is_dir():
+            QMessageBox.warning(
+                self,
+                "Open output folder",
+                "The output folder does not exist yet. Complete a run first.",
+            )
+            return
+        if not QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder))):
+            QMessageBox.warning(
+                self, "Open output folder", f"Could not open the output folder:\n{folder}"
+            )
 
     def _sync_map(self) -> None:
         """Show the completed run's tile map in the side pane (KI-25)."""
@@ -279,7 +320,7 @@ class RunPage(WizardPage):
     def on_enter(self) -> None:
         super().on_enter()
         if not self.controller.is_running and self.state.last_run is None:
-            self.status_label.setText("Ready to run.")
+            self.status_label.set_banner("Ready to run.", "neutral")
             self.progress_bar.setValue(self._percent)
             self.elapsed_label.setText("Elapsed: 0.0s")
             self.eta_label.setText("ETA: --")
@@ -318,7 +359,9 @@ class RunPage(WizardPage):
         self.progress_bar.setValue(0)
         self._percent = 0
         self.failures_view.clear()
+        self.result_stats.clear()
         self.result_group.setVisible(False)
+        self.open_folder_button.setEnabled(False)
         self.state.last_run = None
         self.state.verify_report = None
         self.state.preview_tile = None
@@ -328,7 +371,7 @@ class RunPage(WizardPage):
         self._last_tile_total = 0
         self._last_stage = None
         self._sync_map()
-        self.status_label.setText("Starting…")
+        self.status_label.set_banner("Starting…", "info")
         self._log_gui(
             f"Starting run: {request.name} ({request.settings.output_format.upper()}, "
             f"zoom {request.zoom}, resume={resume})"
@@ -346,13 +389,13 @@ class RunPage(WizardPage):
     def _cancel(self) -> None:
         if self.controller.is_running:
             self.controller.cancel()
-            self.status_label.setText("Cancelling… waiting for workers to stop.")
+            self.status_label.set_banner("Cancelling… waiting for workers to stop.", "warning")
             self.cancel_button.setEnabled(False)
 
     def _on_progress(self, event: object) -> None:
         self._percent = max(self._percent, overall_percent(event))
         self.progress_bar.setValue(self._percent)
-        self.status_label.setText(format_progress(event))
+        self.status_label.set_banner(format_progress(event), "info")
         if event.stage != self._last_stage:
             self._last_stage = event.stage
             self._log_gui(f"{stage_label(event.stage)} — {format_progress(event)}")
@@ -380,8 +423,9 @@ class RunPage(WizardPage):
         self.busy_changed.emit(False)
         self._sync_buttons(running=False)
         if outcome.cancelled:
-            self.status_label.setText(
-                "Run cancelled — valid tiles already written are kept. Use Resume to continue."
+            self.status_label.set_banner(
+                "Run cancelled — valid tiles already written are kept. Use Resume to continue.",
+                "warning",
             )
             self._log_gui("Run cancelled by user.")
             self._show_failures_from_summary(outcome.payload.get("summary"))
@@ -393,10 +437,12 @@ class RunPage(WizardPage):
             self.state.last_run = result
             self.state.verify_report = result.verify
         if not outcome.ok:
-            self.status_label.setText("Run failed.")
+            self.status_label.set_banner("Run failed — review the error below.", "error")
             self._log_gui(f"Run failed: {outcome.error}")
+            self.result_stats.clear()
             self.result_group.setVisible(True)
             self.result_label.setText(f"Run failed:\n{outcome.error}")
+            self._sync_result_folder_button()
             self._show_failures_from_summary(outcome.payload.get("summary"))
             QTimer.singleShot(0, lambda: scroll_into_view(self.result_group))
             QMessageBox.warning(self, "Run failed", outcome.error or "Unknown error")
@@ -409,20 +455,26 @@ class RunPage(WizardPage):
         verify_ok = result is not None and result.verify is not None and result.verify.ok
         verify_mode = getattr(result, "verify_mode", "full")
         if result is not None and result.verify is None and verify_mode == "skip":
-            self.status_label.setText(
-                "Run complete — verification skipped; verify later on the Verify report page."
+            self.status_label.set_banner(
+                "Run complete — verification skipped; verify later on the Verify report page.",
+                "info",
             )
         elif verify_ok:
-            suffix = " (fast mode)." if verify_mode == "fast" else "."
-            self.status_label.setText("Run complete — verify OK" + suffix)
+            suffix = " (fast mode)" if verify_mode == "fast" else ""
+            self.status_label.set_banner(f"✓ Verified OK — run complete{suffix}.", "ok")
         else:
-            self.status_label.setText("Run complete — review the result.")
+            self.status_label.set_banner(
+                "Run complete — review the result and issues below.", "warning"
+            )
         if result is not None:
             text = summarize_run_result(result, self.state.settings.output_format)
+            self.result_stats.set_stats(run_result_stats(result))
         else:
             text = "Run complete."
+            self.result_stats.clear()
         self.result_label.setText(text)
         self.result_group.setVisible(True)
+        self._sync_result_folder_button()
         self._show_failures_from_summary(summary)
         QTimer.singleShot(0, lambda: scroll_into_view(self.result_group))
         self._log_gui("Run complete.")

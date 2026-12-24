@@ -70,6 +70,7 @@ def test_map_view_attribution_is_visible_clickable_and_unclipped(qapp, tmp_path,
     assert 'href="https://www.openstreetmap.org/copyright"' in markup
     assert 'href="https://www.openstreetmap.org/fixthemap"' in markup
     assert "Report a map issue" in markup
+    assert "color: #93c5fd" in markup
     assert overlay.textInteractionFlags() & Qt.TextInteractionFlag.LinksAccessibleByMouse
     _assert_inside_view(view, overlay)
 

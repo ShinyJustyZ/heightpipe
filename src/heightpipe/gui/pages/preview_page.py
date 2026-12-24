@@ -22,6 +22,7 @@ from heightpipe.gui.controllers.preview_controller import (
 )
 from heightpipe.gui.pages.base import WizardPage
 from heightpipe.gui.state import WizardState
+from heightpipe.gui.widgets.elevation_legend import ElevationLegend
 from heightpipe.gui.widgets.map_view import MapView
 from heightpipe.gui.widgets.profile_chart import ProfileChart
 from heightpipe.gui.widgets.tile_view import TileView
@@ -52,8 +53,8 @@ class PreviewPage(WizardPage):
         self._footprints: tuple = ()
         self._profile: Profile | None = None
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(24, 16, 24, 16)
-        layout.setSpacing(8)
+        layout.setContentsMargins(20, 10, 20, 10)
+        layout.setSpacing(6)
         title = QLabel("5 · Preview & map")
         title.setObjectName("pageTitle")
         layout.addWidget(title)
@@ -69,6 +70,7 @@ class PreviewPage(WizardPage):
 
         summary_group = QGroupBox("Dataset summary")
         summary_layout = QVBoxLayout(summary_group)
+        summary_layout.setSpacing(4)
         self.summary_label = QLabel("Run the pipeline to build tiles, then preview them here.")
         self.summary_label.setWordWrap(True)
         self.summary_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
@@ -93,18 +95,28 @@ class PreviewPage(WizardPage):
         layout.addLayout(controls)
 
         self.tile_view = TileView()
-        self.tile_view.setMinimumHeight(360)
+        self.tile_view.setMinimumHeight(280)
         self.tile_view.profileDrawn.connect(self._on_profile_drawn)
         layout.addWidget(self.tile_view)
+        self.elevation_legend = ElevationLegend()
+        self.elevation_legend.setToolTip(
+            "Terrain color ramp used by the tile preview: green is low elevation, brown/white is "
+            "high elevation."
+        )
+        layout.addWidget(self.elevation_legend)
 
         self.tile_details = QLabel("—")
+        self.tile_details.setObjectName("detailLabel")
         self.tile_details.setWordWrap(True)
         self.tile_details.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         layout.addWidget(self.tile_details)
 
         profile_group = QGroupBox("Cross-section profile")
         profile_layout = QVBoxLayout(profile_group)
+        profile_layout.setContentsMargins(8, 4, 8, 6)
+        profile_layout.setSpacing(4)
         self.profile_chart = ProfileChart()
+        self.profile_chart.setMinimumHeight(150)
         self.profile_chart.hovered.connect(self._on_profile_hover)
         profile_layout.addWidget(self.profile_chart)
         self.profile_hover_label = QLabel(HOVER_HINT)
@@ -146,6 +158,7 @@ class PreviewPage(WizardPage):
         self._tile = None
         self._profile = None
         self.tile_view.clear()
+        self.elevation_legend.set_range(None, None)
         self.profile_chart.clear()
         self.profile_hover_label.setText(HOVER_HINT)
         self.entry_label.setText("")
@@ -209,6 +222,7 @@ class PreviewPage(WizardPage):
             title = f"Tile x={x}, y={y} — {entry.label}"
             body = "\n".join(detail.splitlines()[1:])
             self.tile_view.show_message(title, body)
+            self.elevation_legend.set_range(None, None)
             self.entry_label.setText(detail)
             self.tile_details.setText(detail)
             self.profile_label.setText("No profile is available for a tile that was not written.")
@@ -220,6 +234,7 @@ class PreviewPage(WizardPage):
         except (HeightPipeError, OSError, ValueError) as exc:
             title = f"Tile x={x}, y={y} — cannot decode"
             self.tile_view.show_message(title, str(exc))
+            self.elevation_legend.set_range(None, None)
             self.entry_label.setText(f"Tile x={x}, y={y}: {exc}")
             self.tile_details.setText(f"Tile x={x}, y={y} failed to decode: {exc}")
             self.profile_label.setText("")
@@ -227,6 +242,7 @@ class PreviewPage(WizardPage):
             relayout(self)
             return
         self._tile = tile
+        self.elevation_legend.set_range(tile.stats.min_elevation, tile.stats.max_elevation)
         self.entry_label.setText(f"Selected tile: x={x}, y={y}  ·  {entry.label}")
         self.tile_details.setText(format_tile_details(tile))
         self.tile_view.set_highlight_nodata(self.nodata_check.isChecked())

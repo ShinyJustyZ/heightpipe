@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
+from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (
     QCheckBox,
     QFrame,
@@ -14,6 +15,56 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+
+
+class EmptyMapArt(QWidget):
+    """Subtle grid + map-pin illustration for the empty map placeholder."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self.setFixedHeight(118)
+
+    def sizeHint(self) -> QSize:  # noqa: N802 - Qt override
+        return QSize(240, 118)
+
+    def paintEvent(self, event) -> None:  # noqa: N802 - Qt override
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        width = min(230.0, max(160.0, self.width() - 24.0))
+        left = (self.width() - width) / 2.0
+        top = 8.0
+        height = 88.0
+        plate = QRectF(left, top, width, height)
+        clip = QPainterPath()
+        clip.addRoundedRect(plate, 10.0, 10.0)
+        painter.setClipPath(clip)
+        painter.fillRect(plate, QColor("#f8fafc"))
+        painter.setPen(QPen(QColor("#dbe4ee"), 1))
+        for index in range(1, 8):
+            x = plate.left() + plate.width() * index / 8.0
+            painter.drawLine(QPointF(x, plate.top()), QPointF(x, plate.bottom()))
+        for index in range(1, 4):
+            y = plate.top() + plate.height() * index / 4.0
+            painter.drawLine(QPointF(plate.left(), y), QPointF(plate.right(), y))
+        painter.setClipping(False)
+        painter.setPen(QPen(QColor("#cbd5e1"), 1))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawRoundedRect(plate, 10.0, 10.0)
+        cx, cy = plate.center().x(), plate.top() + 34.0
+        painter.setPen(QPen(QColor("#93c5fd"), 1.5))
+        painter.setBrush(QColor("#dbeafe"))
+        painter.drawEllipse(QPointF(cx, cy), 19.0, 19.0)
+        pin = QPainterPath()
+        pin.moveTo(cx, cy - 12.0)
+        pin.cubicTo(cx + 11.0, cy - 2.0, cx + 9.0, cy + 11.0, cx, cy + 16.0)
+        pin.cubicTo(cx - 9.0, cy + 11.0, cx - 11.0, cy - 2.0, cx, cy - 12.0)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor("#1d63b8"))
+        painter.drawPath(pin)
+        painter.setBrush(QColor("#ffffff"))
+        painter.drawEllipse(QPointF(cx, cy - 2.0), 4.2, 4.2)
+        painter.end()
 
 
 class MapPane(QFrame):
@@ -40,12 +91,17 @@ class MapPane(QFrame):
         self.empty_widget = QWidget()
         self.empty_widget.setObjectName("mapEmpty")
         empty_layout = QVBoxLayout(self.empty_widget)
-        empty_layout.setContentsMargins(16, 16, 16, 16)
+        empty_layout.setContentsMargins(20, 20, 20, 20)
+        empty_layout.setSpacing(10)
+        self.empty_art = EmptyMapArt()
+        empty_layout.addStretch(1)
+        empty_layout.addWidget(self.empty_art, 0, Qt.AlignmentFlag.AlignHCenter)
         self.empty_label = QLabel("")
         self.empty_label.setObjectName("mapEmptyLabel")
         self.empty_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.empty_label.setWordWrap(True)
         empty_layout.addWidget(self.empty_label)
+        empty_layout.addStretch(1)
         self.stack.addWidget(self.empty_widget)
         layout.addWidget(self.stack, 1)
 
@@ -225,4 +281,4 @@ class MapPane(QFrame):
                 set_opacity(float(percent) / 100.0)
 
 
-__all__ = ["MapPane"]
+__all__ = ["EmptyMapArt", "MapPane"]

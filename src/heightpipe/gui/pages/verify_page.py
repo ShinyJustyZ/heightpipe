@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QUrl
+from PySide6.QtCore import Qt, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QApplication,
@@ -30,6 +30,7 @@ from heightpipe.gui.controllers.verify_controller import (
     build_browser_rows,
     filter_browser_rows,
     format_report_summary,
+    report_stats,
     sort_browser_rows,
     verify_inputs_from_state,
     verify_task,
@@ -38,6 +39,8 @@ from heightpipe.gui.controllers.verify_map import build_verify_map_model, verify
 from heightpipe.gui.pages.base import WizardPage
 from heightpipe.gui.state import WizardState
 from heightpipe.gui.widgets.map_view import MapView
+from heightpipe.gui.widgets.stat_chips import StatChips
+from heightpipe.gui.widgets.status_pill import StatusBanner, StatusPillDelegate
 from heightpipe.gui.widgets.wrapping import relayout
 from heightpipe.gui.workers import TaskController, WorkerOutcome, format_progress, progress_percent
 from heightpipe.pipeline.verify_stage import VerifyReport
@@ -46,7 +49,7 @@ from heightpipe.pipeline.verify_stage import VerifyReport
 TABLE_SORT_KEYS = ("rel", "status", "source_error", "qet1_error", "nodata", "elevation", "reason")
 # Fixed widths avoid QHeaderView.ResizeToContents recomputing size hints for every cell,
 # which froze the GUI for minutes when refilling thousands of tile rows (KI-14).
-TABLE_COLUMN_WIDTHS = (170, 92, 108, 124, 74, 132, 220)
+TABLE_COLUMN_WIDTHS = (170, 104, 136, 144, 86, 140, 220)
 
 
 def _status_text(status: str) -> str:
@@ -66,6 +69,9 @@ class VerifyPage(WizardPage):
         self._displayed_rows: list[TileBrowserRow] = []
         self._sort_column = "status"
         self._sort_descending = False
+        self._copied_timer = QTimer(self)
+        self._copied_timer.setSingleShot(True)
+        self._copied_timer.setInterval(2200)
         self.map_view = MapView()
         self.map_view.tileClicked.connect(self._on_tile_clicked)
 
@@ -100,9 +106,7 @@ class VerifyPage(WizardPage):
         self.verify_progress.setFormat("%p%")
         self.verify_progress.setMaximumWidth(180)
         self.verify_progress.setVisible(False)
-        self.status_label = QLabel("No verification report yet.")
-        self.status_label.setObjectName("statusLabel")
-        self.status_label.setWordWrap(True)
+        self.status_label = StatusBanner("No verification report yet.")
         controls.addWidget(self.run_button)
         controls.addWidget(self.open_folder_button)
         controls.addWidget(self.verify_progress)
@@ -111,23 +115,33 @@ class VerifyPage(WizardPage):
 
         report_group = QGroupBox("Report")
         report_layout = QVBoxLayout(report_group)
+        report_layout.setSpacing(6)
+        self.report_stats = StatChips()
+        report_layout.addWidget(self.report_stats)
         self.summary_label = QLabel(
             "Run the pipeline, then verify its output — or click Run verification."
         )
+        self.summary_label.setObjectName("detailLabel")
         self.summary_label.setWordWrap(True)
         self.summary_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         report_layout.addWidget(self.summary_label)
         layout.addWidget(report_group)
 
-        bounds_group = QGroupBox("Bounds (EPSG:4326 — bounds.txt)")
+        bounds_group = QGroupBox("Copy bounds for Terra++ / TerraPlusMinus")
+        bounds_group.setObjectName("boundsCard")
         bounds_layout = QHBoxLayout(bounds_group)
         self.bounds_edit = QLineEdit()
         self.bounds_edit.setReadOnly(True)
         self.bounds_edit.setPlaceholderText("bounds.txt contents appear here")
         self.copy_button = QPushButton("Copy bounds")
         self.copy_button.clicked.connect(self._copy_bounds)
+        self.copied_label = QLabel("Copied!")
+        self.copied_label.setObjectName("copiedLabel")
+        self.copied_label.setVisible(False)
+        self._copied_timer.timeout.connect(self.copied_label.hide)
         bounds_layout.addWidget(self.bounds_edit, 1)
         bounds_layout.addWidget(self.copy_button)
+        bounds_layout.addWidget(self.copied_label)
         layout.addWidget(bounds_group)
 
         browser_group = QGroupBox("Per-tile error browser")
@@ -158,7 +172,10 @@ class VerifyPage(WizardPage):
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
+        self.table.setShowGrid(False)
         self.table.verticalHeader().setVisible(False)
+        self.table.verticalHeader().setDefaultSectionSize(30)
+        self.table.setItemDelegateForColumn(1, StatusPillDelegate(self.table))
         header = self.table.horizontalHeader()
         header.setSectionsClickable(True)
         header.setSortIndicatorShown(True)
@@ -212,6 +229,8 @@ class VerifyPage(WizardPage):
         plan = job.plan if job is not None else None
         bounds_text = bounds_display_text(report, plan)
         self.bounds_edit.setText(bounds_text)
+        self.bounds_edit.setCursorPosition(0)
+        self.bounds_edit.setToolTip(bounds_text)
         self.copy_button.setEnabled(bool(bounds_text))
         if report is None:
             self._report = None
@@ -229,14 +248,17 @@ class VerifyPage(WizardPage):
                     "No verification report yet. Run the pipeline on step 4, then verify its "
                     "output — or click Run verification if the tiles already exist."
                 )
+            self.report_stats.clear()
             self.summary_label.setText(message)
             self.table.setRowCount(0)
             self.count_label.setText("No tile records yet.")
             self.row_detail_label.setText("")
+            self.copied_label.setVisible(False)
             self.map_view.set_model(None)
             self._set_map_caption("")
-            self.status_label.setText(
-                "Ready to verify." if job else "No prepared dataset to verify yet."
+            self.status_label.set_banner(
+                "Ready to verify." if job else "No prepared dataset to verify yet.",
+                "neutral" if job else "warning",
             )
             self._sync_buttons(busy=self.controller.is_running)
             relayout(self)
@@ -256,13 +278,16 @@ class VerifyPage(WizardPage):
 
     def _show_report(self, report: VerifyReport) -> None:
         self._report = report
+        self.report_stats.set_stats(report_stats(report))
         self.summary_label.setText(format_report_summary(report, None))
+        self.copied_label.setVisible(False)
         if not self.controller.is_running:
-            self.status_label.setText(
-                "Showing verification report — OK."
-                if report.ok
-                else "Showing verification report — FAILED; review issues below."
-            )
+            if report.ok:
+                self.status_label.set_banner("✓ Verified OK", "ok")
+            else:
+                self.status_label.set_banner(
+                    "Verification failed — review the issues below.", "error"
+                )
         self._show_map(report)
         self._rows = build_browser_rows(report)
         issues = [row for row in self._rows if row.status not in ("ok", "skipped_empty")]
@@ -277,6 +302,8 @@ class VerifyPage(WizardPage):
             report, self._current_job().plan if self._current_job() else None
         )
         self.bounds_edit.setText(bounds_text)
+        self.bounds_edit.setCursorPosition(0)
+        self.bounds_edit.setToolTip(bounds_text)
         self.copy_button.setEnabled(bool(bounds_text))
         self._sync_buttons(busy=self.controller.is_running)
         relayout(self)
@@ -386,7 +413,9 @@ class VerifyPage(WizardPage):
         clipboard = QApplication.clipboard()
         if clipboard is not None:
             clipboard.setText(text)
-            self.status_label.setText("Copied bounds.txt to the clipboard.")
+            self.copied_label.setText("✓ Copied!")
+            self.copied_label.setVisible(True)
+            self._copied_timer.start()
 
     def _output_folder(self) -> Path | None:
         if self._report is not None:
@@ -427,7 +456,7 @@ class VerifyPage(WizardPage):
             )
             return
         self.verify_progress.setValue(0)
-        self.status_label.setText("Starting verification…")
+        self.status_label.set_banner("Starting verification…", "info")
         self._sync_buttons(busy=True)
         self.busy_changed.emit(True)
         self.controller.start(
@@ -438,25 +467,26 @@ class VerifyPage(WizardPage):
     def _on_progress(self, event: object) -> None:
         if event.total > 0:
             self.verify_progress.setValue(progress_percent(event))
-        self.status_label.setText(format_progress(event))
+        self.status_label.set_banner(format_progress(event), "info")
 
     def _on_outcome(self, outcome: WorkerOutcome) -> None:
         self._sync_buttons(busy=False)
         self.busy_changed.emit(False)
         if outcome.cancelled:
-            self.status_label.setText("Verification cancelled.")
+            self.status_label.set_banner("Verification cancelled.", "warning")
             return
         if not outcome.ok:
-            self.status_label.setText(f"Verification failed: {outcome.error}")
+            self.status_label.set_banner(f"Verification failed: {outcome.error}", "error")
             QMessageBox.warning(self, "Verification failed", outcome.error or "Unknown error")
             self.changed.emit()
             return
         report = outcome.payload["report"]
         self.state.verify_report = report
         self._show_report(report)
-        self.status_label.setText(
-            "Verification complete — " + ("OK." if report.ok else "FAILED; review issues below.")
-        )
+        if report.ok:
+            self.status_label.set_banner("✓ Verified OK", "ok")
+        else:
+            self.status_label.set_banner("Verification failed — review the issues below.", "error")
         self.changed.emit()
 
     # ------------------------------------------------------------------ wizard hooks

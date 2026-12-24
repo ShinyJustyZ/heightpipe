@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
-from PySide6.QtGui import QColor, QImage, QPainter, QPen
+from PySide6.QtGui import QColor, QImage, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QWidget
 
 from heightpipe.preview.colormap import DEFAULT_NODATA_COLOR
@@ -277,7 +277,10 @@ class TileView(QWidget):
     def paintEvent(self, event) -> None:  # noqa: N802 - Qt override
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-        painter.fillRect(self.rect(), QColor("#101820"))
+        rounded = QPainterPath()
+        rounded.addRoundedRect(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), 10.0, 10.0)
+        painter.setClipPath(rounded)
+        painter.fillRect(self.rect(), QColor("#111827"))
         if self._image is None:
             flags_center = (
                 Qt.AlignmentFlag.AlignHCenter.value
@@ -286,19 +289,27 @@ class TileView(QWidget):
             )
             outer = QRectF(18, 24, max(10, self.width() - 36), max(10, self.height() - 48))
             title_h = max(26.0, min(70.0, outer.height() * 0.28))
-            painter.setPen(QColor("#fca5a5"))
+            is_error = any(
+                word in self._message_title.lower()
+                for word in ("cannot", "failed", "overflow", "rejected", "error", "no tiles")
+            )
+            painter.setPen(QColor("#fca5a5" if is_error else "#e2e8f0"))
             painter.drawText(
                 QRectF(outer.left(), outer.top(), outer.width(), title_h),
                 flags_center,
                 self._message_title,
             )
             if self._message_detail:
-                painter.setPen(QColor("#e5e7eb"))
+                painter.setPen(QColor("#cbd5e1"))
                 top = outer.top() + title_h + 8.0
                 detail_rect = QRectF(
                     outer.left(), top, outer.width(), max(10.0, outer.bottom() - top)
                 )
                 painter.drawText(detail_rect, flags_center, self._message_detail)
+            painter.setClipping(False)
+            painter.setPen(QPen(QColor("#1f2937"), 1))
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawRoundedRect(rounded.boundingRect(), 10.0, 10.0)
             painter.end()
             return
         width, height = self._image_size

@@ -32,6 +32,7 @@ from heightpipe.gui.controllers.verify_controller import (
     filter_browser_rows,
     format_report_summary,
     ok_tile_count,
+    report_stats,
     sort_browser_rows,
     verify_inputs_from_state,
     verify_task,
@@ -211,8 +212,14 @@ def test_verify_controller_browser_rows_filters_and_summary():
     assert (
         "Verification: FAILED" in summary and "Source round-trip max error: 0.120000 m" in summary
     )
-    assert "Bounds: OK" in summary and "NoData: 25.00%" in summary
+    assert "Bounds: OK" in summary and "Empty / NoData area: 25.0%" in summary
     assert "1 corrupt tile(s)" in summary
+    assert report_stats(report) == [
+        ("3", "Tiles OK"),
+        ("3", "Issues"),
+        ("1", "Empty skipped"),
+        ("25.0%", "NoData area"),
+    ]
     assert bounds_display_text(report, _plan()) == report.bounds_text
     assert bounds_display_text(
         VerifyReport(
@@ -276,6 +283,16 @@ def test_verify_controller_ok_filter_and_sorting():
     assert [row.rel for row in sort_browser_rows(by_tile, "rel", descending=True)] == list(
         reversed([row.rel for row in by_tile])
     )
+
+
+def test_verify_map_caption_does_not_double_count_skipped_empty():
+    from heightpipe.gui.controllers.verify_map import verify_map_caption
+
+    report = _report()
+    caption = verify_map_caption(report)
+    assert "skipped empty 1" in caption and "skipped empty 2" not in caption
+    assert "OK 3" in caption and "corrupt 1" in caption and "missing 1" in caption
+    assert "unexpected 1" in caption
 
 
 def test_verify_controller_fallback_rows_and_task(tmp_path):

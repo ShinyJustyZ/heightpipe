@@ -16,7 +16,6 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPushButton,
     QScrollArea,
-    QSplitter,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
@@ -37,6 +36,8 @@ from heightpipe.gui.settings_dialog import SettingsDialog
 from heightpipe.gui.state import WizardState
 from heightpipe.gui.widgets.basemap_store import BasemapTileStore
 from heightpipe.gui.widgets.map_pane import MapPane
+from heightpipe.gui.widgets.splitter_handle import StyledSplitter
+from heightpipe.gui.widgets.stepper import WizardStepper
 from heightpipe.gui.widgets.wrapping import apply_wrapping_label_policy
 
 logger = logging.getLogger(__name__)
@@ -48,6 +49,15 @@ STEP_TITLES = {
     "run": "Run",
     "preview": "Preview & map",
     "verify": "Verify report",
+}
+SHORT_STEP_TITLES = {
+    "source": "Source",
+    "inspect": "Inspect",
+    "lidar": "LiDAR",
+    "zoom": "Format",
+    "run": "Run",
+    "preview": "Preview",
+    "verify": "Verify",
 }
 
 
@@ -99,6 +109,15 @@ class MainWindow(QMainWindow):
             self.preview_page: STEP_TITLES["preview"],
             self.verify_page: STEP_TITLES["verify"],
         }
+        self._page_short_titles = {
+            self.source_page: SHORT_STEP_TITLES["source"],
+            self.inspect_page: SHORT_STEP_TITLES["inspect"],
+            self.lidar_page: SHORT_STEP_TITLES["lidar"],
+            self.zoom_page: SHORT_STEP_TITLES["zoom"],
+            self.run_page: SHORT_STEP_TITLES["run"],
+            self.preview_page: SHORT_STEP_TITLES["preview"],
+            self.verify_page: SHORT_STEP_TITLES["verify"],
+        }
         for page in self.all_pages:
             apply_wrapping_label_policy(page)
 
@@ -120,6 +139,8 @@ class MainWindow(QMainWindow):
         header_layout.addWidget(app_subtitle)
         header_layout.addStretch(1)
         root.addWidget(header)
+        self.stepper = WizardStepper()
+        root.addWidget(self.stepper)
 
         self.stack = QStackedWidget()
         self.scroll_areas: list[QScrollArea] = []
@@ -156,18 +177,15 @@ class MainWindow(QMainWindow):
             self.verify_page: "Verify tile map",
         }
         self._page_empty_messages = {
-            self.source_page: (
-                "Choose a source folder and continue — the source footprint map appears here "
-                "after inspection."
-            ),
+            self.source_page: "Select a folder on the left to preview its location on the map.",
             self.lidar_page: (
-                "The dataset map appears here after the DEM is prepared; tune the LiDAR filter "
-                "on the left with the before/after hillshades."
+                "Tune the LiDAR filter on the left with the before/after hillshades; the dataset "
+                "map appears here after the DEM is prepared."
             ),
         }
-        self.splitter = QSplitter(Qt.Orientation.Horizontal)
+        self.splitter = StyledSplitter(Qt.Orientation.Horizontal)
         self.splitter.setChildrenCollapsible(False)
-        self.splitter.setHandleWidth(6)
+        self.splitter.setHandleWidth(10)
         self.splitter.addWidget(self.stack)
         self.splitter.addWidget(self.map_pane)
         self.splitter.setStretchFactor(0, 3)
@@ -178,15 +196,12 @@ class MainWindow(QMainWindow):
         nav = QWidget()
         nav.setObjectName("navBar")
         nav_layout = QHBoxLayout(nav)
-        nav_layout.setContentsMargins(28, 12, 28, 12)
-        self.step_label = QLabel()
-        self.step_label.setObjectName("stepLabel")
+        nav_layout.setContentsMargins(28, 10, 28, 10)
         self.back_button = QPushButton("← Back")
         self.back_button.clicked.connect(self._on_back)
         self.next_button = QPushButton("Next →")
         self.next_button.setObjectName("primaryButton")
         self.next_button.clicked.connect(self._on_next)
-        nav_layout.addWidget(self.step_label)
         nav_layout.addStretch(1)
         nav_layout.addWidget(self.back_button)
         nav_layout.addWidget(self.next_button)
@@ -323,7 +338,7 @@ class MainWindow(QMainWindow):
         index = pages.index(current)
         for position, page in enumerate(pages, start=1):
             page.set_step_heading(f"{position} · {self._page_titles[page]}")
-        self.step_label.setText(f"Step {index + 1} of {len(pages)} — {self._page_titles[current]}")
+        self.stepper.set_state([self._page_short_titles[page] for page in pages], index)
         self.back_button.setEnabled(index > 0 and not self._busy)
         self.next_button.setVisible(index < len(pages) - 1)
         self.next_button.setEnabled(not self._busy)

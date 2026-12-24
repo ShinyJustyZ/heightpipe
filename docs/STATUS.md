@@ -25,13 +25,27 @@
   Run-step tile map + wording, Verify "Open output folder" button) was
   **verified by the user on screen (light and dark mode) and ticked** — all
   KI boxes are closed.
+  **GUI polish batch (style & clarity, pending user on-screen review):**
+  tinted `#F3F6FA` canvas + white `#E2E8F0` 8px cards, accent-blue primary /
+  subtle-border secondary buttons, 34px rounded inputs with blue focus border,
+  slim blue-fill opacity sliders, custom splitter grip handle, top pill stepper
+  replacing the bottom-left `Step X of 6` text, stat chips on Steps 2/3/4/6,
+  soft green/amber/red status pills and banners (`✓ Ready`, `✓ Verified OK`),
+  plain-English source takeaway + rounded elevations, clickable PNG/QET1
+  format cards, inline "Copied!" bounds confirmation + highlighted bounds card,
+  Run-step "Open output folder", light-ice-blue attribution links, soft slate
+  empty-map placeholder with grid/pin art, slate rounded tile preview + Low↔High
+  elevation legend, tighter Preview spacing with verified scrollable profile
+  chart, Settings short hints, and the Verify map caption skipped-empty double
+  count fixed (1594 → 797). Offscreen screenshots reviewed at 1000×900 and
+  860×700 on the real `out/SampleProvider` output; awaiting user sign-off.
   Still optional/unverified: LiDAR on a real `.las`/`.laz` dataset (none on
   this machine), real runs of the optional CloudCompare/PDAL engines,
   XYZ/ASC/TIN inputs (future scope).
-- **Last commit:** `docs: mark KI-24 .. KI-26 verified and close all KIs`
-  (see `git log`; code landed in `KI-24..KI-26: tile opacity, run map, open
-  output folder` and `GUI: basemap cache revalidation, clickable attribution,
-  provider settings`).
+- **Last commit:** `GUI polish: tinted cards, stepper, stat chips, format
+  cards, pills` (pending user on-screen review; previous code commits:
+  `KI-24..KI-26: tile opacity, run map, open output folder` and
+  `GUI: basemap cache revalidation, clickable attribution, provider settings`).
 - **Code state:** Stage 0 core/config/util + Stage 1 `geo/` + Stage 2
   `formats/` + `tiling/` + Stage 3 `pipeline/` + Stage 4 `lidar/` + Stage 5
   GUI foundation + Stage 6 preview (`preview/colormap.py`, `hillshade.py`,
@@ -146,7 +160,9 @@
 ## Next task (start here)
 
 **All known issues (KI-1 … KI-26) are verified by the user and ticked; no open
-KI remains.** No active implementation task — waiting for new user feedback.
+KI remains.** The **GUI polish batch** (see snapshot + D47) is implemented,
+tested and committed; **awaiting user on-screen review in Windows light and
+dark mode**.
 
 Optional / out-of-scope items that remain open:
 - No real `.las`/`.laz` dataset exists on this machine: ask the user for one
@@ -159,6 +175,45 @@ Optional / out-of-scope items that remain open:
 - A hard-killed run may leave `.hp_tmp_*.tmp` temp files next to outputs
   (ignored by resume).
 - `verify_page.py`/`inspect_page.py` exceed the soft ~300-line guideline.
+
+### GUI polish batch (style & clarity — implemented, awaiting user review)
+
+Requested in one batch after KI-26; user allowed hex codes to be interpreted
+loosely and asked for judgement where component names were approximate.
+
+- **Look & feel:** QSS rewritten (`gui/theme.py`): `#F3F6FA` canvas, white cards
+  (`#E2E8F0` border, 8px radius), `#1D63B8` primary / subtle-border secondary
+  buttons with hover/pressed states, 32–34px rounded inputs with `#2563EB`
+  focus border, slim 4px blue-fill sliders with round thumbs, styleable table
+  headers with more padding. `StyledSplitter`/`GripHandle` draws a 1px divider
+  with a centered pill on hover. `WizardStepper` sits right under the header
+  (✓ done, active pill; 6 steps for rasters, 7 with LiDAR) and the old
+  bottom-left `Step X of 6 — …` label was removed.
+- **Clarity:** `StatChips` head-line tiles on Step 2 Prepared DEM, Step 3 Plan
+  estimate, Step 4 Result and Step 6 Report; secondary details stay muted
+  (`detailLabel`). `StatusBanner` + `StatusPillDelegate` render `✓ OK`/warning/
+  error pills in the Files and Verify tables without per-cell widgets (5500-row
+  refill stays fast). Step 2 leads with a plain takeaway ("2 terrain files
+  covering ~15 × 30 km, 1 m detail, ready to tile"), elevations rounded to
+  0.1 m, technical file details muted. Step 3 uses clickable `FormatCard`s and
+  softened copy ("Elevation step: 0.25 m · Max height range: ±8,191 m", "1.23 m
+  per pixel (near your 1.0 m source)"). Step 6 bounds card renamed "Copy bounds
+  for Terra++ / TerraPlusMinus" + highlighted + inline "✓ Copied!" and
+  "Empty / NoData area: 3.2%". Step 4 Result gained "Open output folder".
+- **Visual fixes:** attribution links `#93C5FD` (palette + inline) on the dark
+  bar; Source/LiDAR empty map state is a soft `#EEF2F6` card with grid + pin
+  art and friendlier text; Step 5 tile preview `#111827` rounded with a
+  Low↔High `ElevationLegend`, tighter vertical spacing and verified scrollable
+  profile chart; Verify map caption no longer double-counts skipped-empty tiles
+  (`verify_map.py`); Settings `zstd`/post-run verification hints trimmed to one
+  short sentence with full details in tooltips.
+- **Tests:** new `tests/unit/test_gui_polish_widgets.py` plus updated
+  formatting/controller/theme/attribution/widget tests (**402 passed,
+  1 skipped**; `ruff check` + `ruff format --check` clean). Offscreen
+  screenshots at 1000×900 and 860×700 using the real `out/SampleProvider`
+  output verified all pages (stepper, chips, pills, cards, preview
+  legend/chart, settings). Awaiting the user's on-screen review before marking
+  the batch done.
 
 ### Follow-up feedback implementation log (KI-24 … KI-26, verified by user)
 
@@ -887,6 +942,20 @@ Working CLI now:
   report `dataset_dir` (or current verify job dir); the button is enabled only
   when that directory exists and opens it with `QDesktopServices.openUrl`.
   External-open calls are never made in tests (monkeypatched).
+- **D47 (GUI polish batch):** new small widgets — `gui/widgets/stat_chips.py`
+  (bold value + muted label tiles), `status_pill.py` (`StatusPillDelegate`
+  paints pills via item text; no cell widgets; `StatusBanner` tone property),
+  `stepper.py` (top pill stepper; `MainWindow._page_short_titles`), `format_card.py`
+  (clickable QFrame wrapping the existing `png_radio`/`qet1_radio` so
+  `QButtonGroup` semantics and tests stay intact), `elevation_legend.py`,
+  `splitter_handle.py` (`StyledSplitter`). Pure text changes live in
+  `gui/formatting.py` (`inspection_takeaway`, `prepared_stats`,
+  `run_result_stats`, `plan_estimate_stats`, `format_pixel_resolution`) and
+  `verify_controller.report_stats`. Verify map caption counts derive from
+  per-tile rows when present, falling back to report-level counts only for
+  legacy reports (fixes doubled skipped-empty). Theme keeps the KI-16 group-box
+  title rules intact (test_gui_theme) and adds QSS for all new object names.
+  Run page's `open_folder_button` mirrors VerifyPage's open-folder behavior.
 
 ## Known gotchas / hints
 

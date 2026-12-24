@@ -22,13 +22,15 @@ from PySide6.QtWidgets import (
 from heightpipe.config import defaults
 from heightpipe.config import settings as settings_io
 from heightpipe.core.errors import HeightPipeError
+from heightpipe.gui.formatting import format_pixel_resolution, plan_estimate_stats
 from heightpipe.gui.pages.base import WizardPage
 from heightpipe.gui.state import WizardState
+from heightpipe.gui.widgets.format_card import FormatCard
 from heightpipe.gui.widgets.map_view import MapView
+from heightpipe.gui.widgets.stat_chips import StatChips
 from heightpipe.pipeline.planning import PlanEstimate, build_tile_plan, estimate_plan
 from heightpipe.pipeline.preview_stage import build_planned_map_model
 from heightpipe.pipeline.source_footprint import SourceFootprint, compute_source_footprints
-from heightpipe.util.humanize import format_bytes
 
 
 class ZoomPage(WizardPage):
@@ -79,35 +81,42 @@ class ZoomPage(WizardPage):
         layout.addWidget(zoom_group)
 
         estimate_group = QGroupBox("Plan estimate")
-        estimate_form = QFormLayout(estimate_group)
-        self.tiles_label = QLabel("—")
+        estimate_layout = QVBoxLayout(estimate_group)
+        estimate_layout.setSpacing(6)
+        self.estimate_stats = StatChips()
+        estimate_layout.addWidget(self.estimate_stats)
         self.resolution_label = QLabel("—")
-        self.size_label = QLabel("—")
-        self.tiles_label.setWordWrap(True)
+        self.resolution_label.setObjectName("detailLabel")
         self.resolution_label.setWordWrap(True)
-        self.size_label.setWordWrap(True)
+        estimate_layout.addWidget(self.resolution_label)
         self.size_hint = QLabel(
             "Rough estimate before tiling: PNG ≈ 28 KB per tile, QET1 ≈ 9 KB per tile."
         )
         self.size_hint.setObjectName("hintLabel")
         self.size_hint.setWordWrap(True)
-        estimate_form.addRow("Tiles:", self.tiles_label)
-        estimate_form.addRow("Ground resolution:", self.resolution_label)
-        estimate_form.addRow("Estimated output size:", self.size_label)
-        estimate_form.addRow("", self.size_hint)
+        estimate_layout.addWidget(self.size_hint)
         layout.addWidget(estimate_group)
-
-        self.map_view = MapView()
 
         format_group = QGroupBox("Output format")
         format_layout = QVBoxLayout(format_group)
-        self.png_radio = QRadioButton("Terrarium PNG — default RGBA tiles (256×256, XYZ)")
-        self.qet1_radio = QRadioButton("QET1 — opt-in compact binary tiles (int16 deltas)")
+        format_layout.setSpacing(8)
+        self.png_radio = QRadioButton("Terrarium PNG")
+        self.qet1_radio = QRadioButton("QET1 Binary")
         self.format_group = QButtonGroup(self)
         self.format_group.addButton(self.png_radio)
         self.format_group.addButton(self.qet1_radio)
-        format_layout.addWidget(self.png_radio)
-        format_layout.addWidget(self.qet1_radio)
+        self.png_card = FormatCard(
+            self.png_radio,
+            "Default · Best compatibility",
+            "Standard image tiles. Works with all tools.",
+        )
+        self.qet1_card = FormatCard(
+            self.qet1_radio,
+            "Compact · ~3× smaller",
+            "Faster and lighter on disk for large regions.",
+        )
+        format_layout.addWidget(self.png_card)
+        format_layout.addWidget(self.qet1_card)
         self.qet1_note = QLabel()
         self.qet1_note.setObjectName("hintLabel")
         self.qet1_note.setWordWrap(True)
@@ -139,6 +148,7 @@ class ZoomPage(WizardPage):
             )
         self.png_radio.toggled.connect(self._on_format_changed)
         layout.addWidget(format_group)
+        self.map_view = MapView()
 
         output_group = QGroupBox("Output layout")
         output_layout = QVBoxLayout(output_group)
@@ -164,6 +174,8 @@ class ZoomPage(WizardPage):
             self.suggested_button.setEnabled(False)
             self.png_radio.setEnabled(False)
             self.qet1_radio.setEnabled(False)
+            self.png_card.sync_state()
+            self.qet1_card.sync_state()
             self._estimate = None
             self._error = "Prepare the DEM on the previous page first."
             self._show_estimate_error()
@@ -178,9 +190,11 @@ class ZoomPage(WizardPage):
         self.suggested_button.setEnabled(True)
         self.png_radio.setEnabled(True)
         self.qet1_radio.setEnabled(self._qet1_available)
+        self.png_card.sync_state()
+        self.qet1_card.sync_state()
         self.prepared_label.setText(
             f"Bounds: {prepared.bounds.format_bounds_txt()}\n"
-            f"DEM resolution: {prepared.resolution_m:.3f} m/px  ·  "
+            f"DEM resolution: {prepared.resolution_m:.2f} m/px  ·  "
             f"auto-suggested zoom: {prepared.suggested_zoom}"
         )
         self.suggested_label.setText(
@@ -211,22 +225,23 @@ class ZoomPage(WizardPage):
         scale = int(self.scale_spin.value())
         precision = 1.0 / scale
         limit = defaults.QET1_MAX_ABS / scale
+        step = f"{precision:.4g}"
         self.precision_label.setText(
-            f"Scale {scale}: precision {precision:g} m, representable range ±{limit:.2f} m. "
-            "Tiles outside ±32767 quantized units are rejected and reported."
+            f"Elevation step: {step} m · Max height range: ±{int(limit):,} m "
+            "(int16 quantization; tiles outside the range are rejected and reported)."
         )
         if not self._qet1_available:
             self.qet1_note.setText(
-                "QET1 is disabled because 'zstandard' is not installed. PNG output is unaffected."
+                "QET1 needs the optional 'zstandard' package — PNG output is unaffected."
             )
         elif qet1:
             self.qet1_note.setText(
-                "QET1 will be written as <zoom>/<x>/<y>.qet1. One format per output folder — "
-                "never mix QET1 and PNG in the same dataset folder."
+                "QET1 writes <zoom>/<x>/<y>.qet1. One format per output folder — QET1 and "
+                "PNG tiles are never mixed."
             )
         else:
             self.qet1_note.setText(
-                "PNG is the default Terrarium format: <zoom>/<x>/<y>.png with alpha 0 = NoData."
+                "Default Terrarium format: <zoom>/<x>/<y>.png (alpha 0 = NoData)."
             )
 
     def _recompute(self) -> None:
@@ -246,16 +261,11 @@ class ZoomPage(WizardPage):
         self._estimate = estimate
         self._error = None
         self.error_label.setText("")
-        self.tiles_label.setText(
-            f"{estimate.tile_count} tiles  ({estimate.columns} × {estimate.rows} tile grid)"
+        self.estimate_stats.set_stats(plan_estimate_stats(estimate, fmt))
+        resolution = format_pixel_resolution(
+            estimate.ground_resolution_m, getattr(prepared, "resolution_m", None)
         )
-        self.resolution_label.setText(
-            f"{estimate.ground_resolution_m:.3f} m per screen pixel  ·  "
-            f"tile span {estimate.tile_span_m:.1f} m"
-        )
-        self.size_label.setText(
-            f"{format_bytes(estimate.estimated_bytes)}  ({fmt.upper()}, rough estimate)"
-        )
+        self.resolution_label.setText(f"{resolution}  ·  tile span {estimate.tile_span_m:.1f} m")
         ext = "qet1" if fmt == "qet1" else "png"
         name = self.state.name or "<dataset>"
         dataset = Path(self.state.output_root) / name
@@ -295,9 +305,15 @@ class ZoomPage(WizardPage):
         )
 
     def _show_estimate_error(self) -> None:
-        self.tiles_label.setText("—")
+        self.estimate_stats.set_stats(
+            [
+                ("—", "Planned tiles"),
+                ("—", "Tile grid"),
+                ("—", "Per pixel"),
+                ("—", "Estimated size"),
+            ]
+        )
         self.resolution_label.setText("—")
-        self.size_label.setText("—")
         self.output_label.setText("—")
         self.error_label.setText(self._error or "")
 

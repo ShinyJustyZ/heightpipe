@@ -33,11 +33,18 @@ VERIFY_MODE_ITEMS = (
     ("Skip — no automatic verification", "skip"),
 )
 ZSTD_HINT = defaults.DEFAULT_ZSTD_HINT
+ZSTD_SHORT = (
+    "Lower zstd levels tile faster; higher levels make smaller files. Tile precision is unchanged."
+)
 VERIFY_HINT = (
     "Full checks bounds.txt, expected/missing/corrupt tiles, decodes every tile and compares "
     "each tile's elevations with the source DEM. Fast skips the slow source comparison. Skip "
     "writes tiles + bounds.txt and leaves verification to the Verify report page "
     "(Run verification again) or the verify command."
+)
+VERIFY_SHORT = (
+    "Full compares each tile with the source DEM (slowest); Fast skips that check; Skip "
+    "verifies later on the Verify report page."
 )
 BASEMAP_HINT = (
     "Optional; toggle it and adjust the basemap opacity on the map pane. Tiles are fetched "
@@ -107,7 +114,8 @@ class SettingsDialog(QDialog):
         self.zstd_spin.setValue(int(settings.zstd_level))
         self.zstd_spin.setToolTip(ZSTD_HINT)
         form.addRow("QET1 zstd level:", self.zstd_spin)
-        self.zstd_hint = self._hint(ZSTD_HINT)
+        self.zstd_hint = self._hint(ZSTD_SHORT)
+        self.zstd_hint.setToolTip(ZSTD_HINT)
         form.addRow("", self.zstd_hint)
 
         self.verify_combo = QComboBox()
@@ -120,11 +128,11 @@ class SettingsDialog(QDialog):
         verify_index = self.verify_combo.findData(settings.verify_mode)
         self.verify_combo.setCurrentIndex(max(0, verify_index))
         self.verify_combo.setToolTip(
-            "What runs automatically after tiling. The Verify report page can still verify "
-            "the output later in full mode."
+            VERIFY_HINT + " The Verify report page can still verify the output later in full mode."
         )
         form.addRow("Post-run verification:", self.verify_combo)
-        self.verify_hint = self._hint(VERIFY_HINT)
+        self.verify_hint = self._hint(VERIFY_SHORT)
+        self.verify_hint.setToolTip(self.verify_combo.toolTip())
         form.addRow("", self.verify_hint)
 
         self.workers_spin = QSpinBox()

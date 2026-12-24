@@ -246,22 +246,33 @@ def filter_browser_rows(
     return [row for row in rows if row.status == key]
 
 
+def report_stats(report: VerifyReport) -> list[tuple[str, str]]:
+    """Headline chip values for the Verify report card."""
+    issues = len(report.missing) + len(report.corrupt) + len(report.unexpected)
+    return [
+        (f"{ok_tile_count(report):,}", "Tiles OK"),
+        (f"{issues:,}", "Issues"),
+        (f"{report.skipped_empty:,}", "Empty skipped"),
+        (f"{report.nodata_fraction * 100:.1f}%", "NoData area"),
+    ]
+
+
 def format_report_summary(report: VerifyReport, plan: Any | None = None) -> str:
-    """Readable multi-line verification summary for the verify page."""
+    """Readable multi-line verification details for the verify page (muted under the chips)."""
     lines = [
-        f"Verification: {'OK' if report.ok else 'FAILED'}  ·  Dataset: {report.dataset_dir}",
-        f"Format: {report.format_name.upper()}  ·  Zoom: {report.zoom}  ·  "
+        f"Verification: {'OK' if report.ok else 'FAILED'}  ·  "
+        f"Format: {report.format_name.upper()}  ·  Zoom: {report.zoom}",
+        f"Dataset: {report.dataset_dir}",
         f"Tiles expected {report.expected_tiles}, actual {report.actual_tiles}, "
         f"OK {ok_tile_count(report)}, skipped empty {report.skipped_empty}",
         f"Missing: {len(report.missing)}  ·  Corrupt: {len(report.corrupt)}  ·  "
         f"Unexpected: {len(report.unexpected)}  ·  "
         f"Bounds: {'OK' if report.bounds_ok else 'MISMATCH'}",
-        f"NoData: {report.nodata_fraction * 100:.2f}% "
-        f"({report.nodata_pixels}/{report.total_pixels})",
+        f"Empty / NoData area: {report.nodata_fraction * 100:.1f}%",
     ]
     if report.min_elevation is not None and report.max_elevation is not None:
         lines.append(
-            f"Elevation range in tiles: {report.min_elevation:.3f}..{report.max_elevation:.3f} m"
+            f"Elevation range in tiles: {report.min_elevation:.1f}..{report.max_elevation:.1f} m"
         )
     if report.source_max_error is not None:
         lines.append(f"Source round-trip max error: {report.source_max_error:.6f} m")
@@ -300,6 +311,7 @@ __all__ = [
     "filter_browser_rows",
     "format_report_summary",
     "ok_tile_count",
+    "report_stats",
     "sort_browser_rows",
     "status_rank",
     "verify_inputs_from_state",

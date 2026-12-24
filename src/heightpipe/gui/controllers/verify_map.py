@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from heightpipe.gui.controllers.verify_controller import build_browser_rows
+from heightpipe.gui.controllers.verify_controller import build_browser_rows, ok_tile_count
 from heightpipe.pipeline.preview_stage import TileMapEntry, build_status_map_model
 from heightpipe.pipeline.verify_stage import VerifyReport
 
@@ -35,17 +35,24 @@ def build_verify_map_model(report: VerifyReport, plan: Any) -> Any:
 
 
 def verify_map_caption(report: VerifyReport) -> str:
-    """Legend/count caption for the Verify report tile map."""
+    """Legend/count caption for the Verify report tile map (no double counting)."""
+    rows = build_browser_rows(report)
     counts = {
         "ok": 0,
         "corrupt": 0,
         "missing": 0,
         "unexpected": len(report.unexpected),
-        "skipped_empty": report.skipped_empty,
+        "skipped_empty": 0,
     }
-    for row in build_browser_rows(report):
+    for row in rows:
         if row.status in counts and row.status != "unexpected":
             counts[row.status] += 1
+    # Legacy reports without per-tile records only carry report-level counts.
+    if not report.tiles:
+        counts["skipped_empty"] = report.skipped_empty
+        counts["ok"] = ok_tile_count(report)
+        counts["missing"] = len(report.missing)
+        counts["corrupt"] = len(report.corrupt)
     return (
         f"Verify tile map: OK {counts['ok']} · corrupt {counts['corrupt']} · "
         f"missing {counts['missing']} · unexpected {counts['unexpected']} · "
