@@ -14,16 +14,19 @@
   notes and real-data PNG + QET1 QA / resume-after-kill are **user-verified**
   on screen in Windows light and dark mode ("everything looks right to my
   eyes"). All KI boxes in `docs/KNOWN-ISSUES.md` are ticked; the user accepted
-  the app without walking `docs/gui-smoke.md` item by item. **Follow-up
-  feedback was received afterwards and logged as KI-19 … KI-23** in
-  `docs/KNOWN-ISSUES.md` (open, not yet implemented). The user agreed to try
-  the **map-on-the-side layout (KI-23)**, which now also covers the squished-map
-  issue (KI-19).
+  the app without walking `docs/gui-smoke.md` item by item.
+- **Follow-up feedback (KI-19 … KI-23) — implemented, awaiting user
+  verification on screen:** the two-pane map-on-the-side layout (KI-23,
+  covering KI-19), Verify-report tile map with row↔tile selection (KI-22),
+  stronger tile-grid contrast + persisted basemap opacity slider (KI-20), and
+  the huge-plan Step 3 performance fix (KI-21) are in the working tree and
+  tested. The KI boxes stay open until the user confirms on screen in light and
+  dark mode.
   Still optional/unverified: LiDAR on a real `.las`/`.laz` dataset (none on
   this machine), real runs of the optional CloudCompare/PDAL engines,
   XYZ/ASC/TIN inputs (future scope).
-- **Last commit:** `docs: record Stage 8 batch 2 user verification and tidy
-  checklists` (see `git log`).
+- **Last commit:** `KI-23: map pane beside controls (KI-19..KI-22)` (see
+  `git log`).
 - **Code state:** Stage 0 core/config/util + Stage 1 `geo/` + Stage 2
   `formats/` + `tiling/` + Stage 3 `pipeline/` + Stage 4 `lidar/` + Stage 5
   GUI foundation + Stage 6 preview (`preview/colormap.py`, `hillshade.py`,
@@ -41,12 +44,20 @@
   `Settings.verify_mode`/`basemap_enabled`, `verify_dataset(check_source=...)`,
   orchestrator verify modes + output-root guard, CLI `--verify-mode`/`--no-verify`,
   `gui/widgets/wrapping.py` height-for-width fix, Settings dialog scrollable
-  rewrite, `docs/PACKAGING.md`, rewritten `README.md`. Tests green (**348
-  passed, 1 skipped** — the skipped test is the non-Windows read-only folder
-  check; unit + integration including offscreen Qt widget regression tests),
-  `ruff check` + `ruff format --check` clean. Offscreen GUI screenshot review
-  of every page at 1000×900 and 860×700 + Settings dialog in the forced light
-  palette; scripts in temp dir, not committed.
+  rewrite, `docs/PACKAGING.md`, rewritten `README.md`. **Follow-up batch
+  (KI-19 … KI-23):** `gui/widgets/map_pane.py` (persistent right-hand pane +
+  splitter + shared basemap/opacity toolbar + empty placeholders),
+  `gui/widgets/footprint_view.py` (split out of `map_view.py`; no height
+  caps), `MapView` visible-only / sub-pixel bucketed painting +
+  `PlannedGridModel`, `gui/controllers/verify_map.py` (verify map model and
+  caption), `VerifyPage` row↔tile map selection, `Settings.basemap_opacity`,
+  persisted settings from the map toolbar. Tests green (**359 passed, 1
+  skipped** — the skipped test is the non-Windows read-only folder check;
+  includes offscreen `tests/unit/test_gui_map_pane.py`), `ruff check` +
+  `ruff format --check` clean. Offscreen GUI screenshot review of every page
+  at 1000×900 and 860×700 in the forced light palette; scripts in temp dir,
+  not committed. Real-data PNG smoke rerun (`--resume`, existing output): 0
+  written, 4703 existing, 797 empty, 0 failed, independent verify OK.
 - **Real-data smoke test (Stage 8 batch 2, fresh outputs):**
   - **PNG** `out/SampleProvider/` — zoom 16, 5500 planned, **4703 written**,
     **797 skipped empty**, **0 failed**; independent verify **OK**
@@ -89,23 +100,13 @@
 
 ## Next task (start here)
 
-**Stage 8 is closed (KI-1 … KI-18 ticked). Next task: the user's follow-up
-feedback, logged as KI-19 … KI-23 in `docs/KNOWN-ISSUES.md`:**
+**Follow-up feedback KI-19 … KI-23 is implemented and awaiting user
+verification on screen (not ticked yet in `docs/KNOWN-ISSUES.md`):**
 
-1. Triage and implement the open items in small modules with tests, update
-   docs, commit, and ask for on-screen verification as usual:
-   - **KI-23** — **approved to try:** two-pane layout with a persistent map
-     beside the controls (supersedes the standalone KI-19 fix; deals with
-     squished maps everywhere). Clarify concrete details with the user where
-     ambiguous (pages that show the map pane, pane on steps without a map,
-     default width/splitter, whether the Verify map from KI-22 lives there).
-   - **KI-19** — dataset maps too small / squished vertically: **do not fix
-     separately** — resolved and verified as part of KI-23.
-   - **KI-20** — tile-grid contrast on the light OSM basemap + basemap opacity
-     slider so the basemap is not completely hidden.
-   - **KI-21** — Step 3: high zoom levels make the preview laggy / freeze.
-   - **KI-22** — Verify report (Step 6): tile map + clicking a row highlights
-     the tile on the map (overlaps KI-23's map pane).
+1. Ask the user to launch the GUI and walk the follow-up checklist in
+   `docs/KNOWN-ISSUES.md` (KI-19/KI-23 map pane, KI-20 contrast + opacity,
+   KI-21 Step 3 high zoom, KI-22 Verify map/row sync) in light and dark mode.
+   Tick KI-19 together with KI-23 only after the user confirms.
 2. Optional / out-of-scope items that remain open:
    - No real `.las`/`.laz` dataset exists on this machine: ask the user for one
      to verify the LiDAR path on real data (synthetic LAS/LAZ coverage is green;
@@ -115,6 +116,40 @@ feedback, logged as KI-19 … KI-23 in `docs/KNOWN-ISSUES.md`:**
    - A hard-killed run may leave `.hp_tmp_*.tmp` temp files next to outputs
      (ignored by resume).
    - `verify_page.py`/`inspect_page.py` exceed the soft ~300-line guideline.
+
+### Follow-up feedback implementation log (KI-19 … KI-23, awaiting user verification)
+
+- **KI-23 (approved to try) / KI-19:** `gui/widgets/map_pane.py` adds a
+  persistent right-hand map pane beside the wizard controls in a draggable
+  `QSplitter` (default ~60/40 = 600/400 px at 1000×900; min pane width 300).
+  The pane is always visible: Step 2 source footprint, Step 4 planned map,
+  Step 6 dataset map and Step 7 verify tile map swap in the same stack;
+  Source, LiDAR tuning and Run show a short placeholder. Per-page map views
+  moved into the pane (pages no longer contain map boxes); `MapView` and
+  `FootprintView` lost their 200–300 px / 170–200 px height caps and fill the
+  pane (≈575–630 px tall at 1000×900, ≈360–430 px at 860×700), fixing the
+  squished maps. The pane toolbar carries the basemap toggle, opacity slider
+  and Reset view for every map; pages stay in their QScrollAreas and the
+  dynamic 6/7-step wizard is unchanged.
+- **KI-22:** `VerifyPage` gets a `MapView` in the same side pane showing the
+  verify report statuses (OK green, corrupt red, missing yellow, unexpected
+  purple, skipped-empty slate) with basemap support and pan/zoom. Selecting a
+  table row highlights the tile and centers the view if needed; clicking a
+  tile selects/scrolls to its row (switching the filter to All if needed).
+  Pure model/caption helpers live in `gui/controllers/verify_map.py`.
+- **KI-20:** status fills darkened/saturated (`CELL_ALPHA = 190`, 1 px dark
+  grid outline), planned cells use a darker blue; `MapCanvas` gains
+  `set_basemap_opacity()` (attribution stays full opacity). Map-pane toolbar
+  has a "Basemap opacity" slider (0–100%, default 65%), persisted in
+  `Settings.basemap_opacity` (0..1) and saved via a debounced settings write.
+- **KI-21:** Step 3 no longer builds a per-tile `DatasetPreviewModel`:
+  `build_planned_map_model()` returns a uniform `PlannedGridModel` with no
+  entry enumeration (never calls `iter_tiles`; O(1) for millions of tiles).
+  `MapView` paints only visible cells computed from tile-range math, uses a
+  single rectangle for the uniform planned grid, and aggregates sub-pixel
+  cells into buckets; `DatasetPreviewModel.entry()` is now O(1). Regression
+  tests in `tests/unit/test_gui_map_pane.py` cover a >1M-tile zoom-22 plan and
+  thousands of entries zoomed out.
 
 ### Stage 8 review feedback log
 
@@ -727,9 +762,50 @@ Working CLI now:
   verify 29.4 s vs fast 5.4 s (4703 tiles); resume of 100 deleted tiles 5.94 s.
   Defaults kept (`workers=None` = all CPUs was fastest; GDAL cache 512 MB;
   no speculative batching changes).
+- **D40 (KI-23 layout):** the app uses a right-hand persistent `MapPane` in a
+  `QSplitter` (left controls 3 : right map 2, default 600/400 px). The pane is
+  shown on every wizard step: Inspect/Zoom/Preview/Verify each register a map
+  view and swap it into the pane stack; Source/LiDAR/Run show a short
+  placeholder. Map views are owned by their pages (`page.map_view` /
+  `inspect_page.footprint_view`) for signal/test compatibility; `MainWindow`
+  registers them in `MapPane` and keeps the basemap toggle/opacity applied to
+  all views. Pages update the pane caption via `WizardPage.map_caption_changed`.
+  `MapView`/`FootprintView` have no maximum height (min 240 px); the pane
+  fills the window height.
+- **D41 (KI-22 verify map):** the Verify map lives in the same right pane and
+  uses the same `MapView`/`MapCanvas` pan/zoom/basemap plumbing with verify
+  statuses added to `STATUS_COLORS`. Map rows and tiles are linked both ways:
+  row selection → `set_selected` + `ensure_tile_visible`; tile click → select
+  and scroll the matching row (filter switches to All if hidden). Legacy
+  reports without x/y coordinates simply leave the map empty.
+- **D42 (KI-20 contrast/opacity):** `Settings.basemap_opacity` (float 0..1,
+  default 0.65) is edited by the map-pane slider (0–100%), applied to every
+  `MapCanvas`, and persisted with a 400 ms debounce; the attribution stays at
+  full opacity. Status fills use darker colours, `CELL_ALPHA = 190` and a 1 px
+  `#0b1220` outline (README/gui checklist colours now match).
+- **D43 (KI-21 huge plans):** planned maps use `PlannedGridModel` (uniform
+  planned colour, `entries == ()`, `total_tiles == plan.tile_count`, no
+  filesystem scan or `iter_tiles`) instead of `build_preview_model`.
+  `MapView.paint_overlay` computes visible tile columns/rows from the view
+  transform and paints only those; uniform planned grids fill one rectangle;
+  sub-pixel preview/verify cells aggregate into pixel buckets. `DatasetPreviewModel`
+  builds an O(1) `_by_tile` lookup on construction and needs no per-tile loop
+  in `entry()`.
 
 ## Known gotchas / hints
 
+- The persistent map pane is assembled in `MainWindow.__init__`: register any
+  new page map view with `map_pane.register_view(key, view)` and map the page
+  to that key in `_page_map_key`; pages update the caption through
+  `WizardPage._set_map_caption(...)`. Do not put map widgets back inside page
+  layouts (the old `source_footprint_panel.py` was removed for KI-23).
+- Never build a `DatasetPreviewModel` for the Step 3 planned map at high zoom
+  (KI-21): use `build_planned_map_model()` / `PlannedGridModel`; the planned
+  map must not enumerate per-tile entries or call `iter_tiles()`.
+- `MapCanvas.set_basemap_opacity()` is applied only to the basemap pixmap
+  layer; attribution and fallback grid stay at full opacity. `MapPane` keeps
+  the opacity slider and all views in sync; `MainWindow` persists changes in
+  `Settings.basemap_opacity` (default 0.65).
 - The verify browser table must never use `QHeaderView.ResizeToContents` (or
   call `setItem` in a loop with it enabled): 5500 rows × 7 columns makes every
   refill quadratic and freezes the GUI thread at 100% (KI-14). Use fixed widths

@@ -104,6 +104,11 @@ QPushButton#primaryButton:disabled { background-color: #a9bfd4; border-color: #a
 QProgressBar { border: 1px solid #c3cbd6; border-radius: 5px; background-color: #ffffff;
                text-align: center; min-height: 20px; }
 QProgressBar::chunk { background-color: #2f7fc1; border-radius: 4px; }
+QFrame#mapPane { background-color: #ffffff; border: 1px solid #d7dde5; border-radius: 6px; }
+QLabel#mapTitle { color: #16324f; background-color: transparent; font-size: 12pt;
+                  font-weight: 700; }
+QWidget#mapEmpty { background-color: #0f172a; border-radius: 4px; }
+QLabel#mapEmptyLabel { color: #cbd5e1; background-color: transparent; font-size: 10pt; }
 QWidget#navBar { background-color: #e9edf2; border-top: 1px solid #d7dde5; }
 QLabel#stepLabel { color: #4a5568; background-color: transparent; font-weight: 600; }
 QPlainTextEdit#logView { font-family: Consolas, "Courier New", monospace; font-size: 9pt; }

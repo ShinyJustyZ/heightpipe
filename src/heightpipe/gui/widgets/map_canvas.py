@@ -36,6 +36,7 @@ class MapCanvas(QWidget):
         self._fit_bounds: tuple[float, float, float, float] | None = None
         self._fit_mode = True
         self._basemap_enabled = False
+        self._basemap_opacity = 0.65
         self._store: BasemapTileStore | None = None
         self._tiles_drawn = False
         self._drag_button: Qt.MouseButton | None = None
@@ -79,6 +80,15 @@ class MapCanvas(QWidget):
     @property
     def basemap_enabled(self) -> bool:
         return self._basemap_enabled
+
+    def set_basemap_opacity(self, opacity: float) -> None:
+        """Set the basemap layer opacity in [0, 1] (attribution stays fully visible)."""
+        self._basemap_opacity = max(0.0, min(1.0, float(opacity)))
+        self.update()
+
+    @property
+    def basemap_opacity(self) -> float:
+        return self._basemap_opacity
 
     @property
     def basemap_store(self) -> BasemapTileStore | None:
@@ -207,16 +217,21 @@ class MapCanvas(QWidget):
         if not tiles:
             return
         self._paint_fallback_grid(painter, zoom, tiles)
-        for tx, ty in tiles:
-            pm = store.pixmap(zoom, tx, ty)
-            if pm is None or pm.isNull():
-                continue
-            wx0, wy0, wx1, wy1 = basemap.tile_world_rect(zoom, tx, ty)
-            sx0, sy0 = self.transform.world_to_screen(wx0, wy0)
-            sx1, sy1 = self.transform.world_to_screen(wx1, wy1)
-            target = QRectF(sx0, sy0, sx1 - sx0, sy1 - sy0)
-            painter.drawPixmap(target, pm, QRectF(pm.rect()))
-            self._tiles_drawn = True
+        painter.save()
+        painter.setOpacity(self._basemap_opacity)
+        try:
+            for tx, ty in tiles:
+                pm = store.pixmap(zoom, tx, ty)
+                if pm is None or pm.isNull():
+                    continue
+                wx0, wy0, wx1, wy1 = basemap.tile_world_rect(zoom, tx, ty)
+                sx0, sy0 = self.transform.world_to_screen(wx0, wy0)
+                sx1, sy1 = self.transform.world_to_screen(wx1, wy1)
+                target = QRectF(sx0, sy0, sx1 - sx0, sy1 - sy0)
+                painter.drawPixmap(target, pm, QRectF(pm.rect()))
+                self._tiles_drawn = True
+        finally:
+            painter.restore()
 
     def _paint_fallback_grid(
         self, painter: QPainter, zoom: int, tiles: list[tuple[int, int]]

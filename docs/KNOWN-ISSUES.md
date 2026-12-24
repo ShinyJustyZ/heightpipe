@@ -15,8 +15,9 @@ Status legend: `[ ]` open · `[x]` fixed and verified.
 > to my eyes") and the boxes ticked. The user accepted the app as a whole
 > without walking `docs/gui-smoke.md` item by item (the checklist stays as a
 > reference/regression sheet). Follow-up feedback from the user was received
-> afterwards and is logged as **KI-19 … KI-23** (open, at the bottom of this
-> file; **KI-19** is resolved together with the user-approved **KI-23**
+> afterwards and is logged as **KI-19 … KI-23** at the bottom of this file:
+> implemented and awaiting user on-screen verification (boxes intentionally
+> still open; **KI-19** is resolved together with the user-approved **KI-23**
 > map-beside-controls layout). Note: KI-15's real-`.las`/`.laz`-data part is
 > still untested because
 > no real LiDAR dataset exists on this machine (synthetic LAS/LAZ coverage is
@@ -330,10 +331,11 @@ Status legend: `[ ]` open · `[x]` fixed and verified.
   cover settings validation/round-trip, orchestrator modes, CLI flags, `check_source=False`,
   formatters and verify-page skip text.
 
-## Feedback after Stage 8 batch 2 verification (open — KI-19 … KI-23)
+## Feedback after Stage 8 batch 2 verification (KI-19 … KI-23 — implemented, awaiting user verification)
 
 Reported by the user after verifying Stage 8 batch 2 on screen (light + dark
-mode). Not yet triaged/implemented; numbers continue from KI-18.
+mode). Implemented with tests; boxes stay open until the user confirms on
+screen in light and dark mode. Numbers continue from KI-18.
 
 ### [ ] KI-19 — Dataset maps are too small (squished vertically) — to be resolved by KI-23
 - **Area:** every dataset map view — Step 2 "Source footprint map (WGS84)"
@@ -356,6 +358,12 @@ mode). Not yet triaged/implemented; numbers continue from KI-18.
   in `gui/widgets/map_view.py`; `zoom_page.py` also sets a 220 px minimum (the
   `MapView` maximum still wins). Consider a larger minimum/preferred height
   (stretch factor, height-for-width or splitter) instead of a hard 300 px cap.
+- **Implementation note (awaiting user verification — with KI-23):** fixed as
+  part of the KI-23 map-pane layout: `MapView` and `FootprintView` (split to
+  `gui/widgets/footprint_view.py`) have only a 240 px minimum and no maximum
+  height; they fill the persistent pane (≈575–630 px tall at 1000×900,
+  ≈360–430 px at 860×700). Offscreen screenshots confirm the squished map is
+  gone on Steps 2/4/6/7; please verify on screen in light and dark mode.
 
 ### [ ] KI-20 — Tile grid contrast on the light OSM basemap + basemap opacity slider
 - **Area:** basemap + tile-grid painting (`gui/widgets/map_canvas.py`,
@@ -377,6 +385,16 @@ mode). Not yet triaged/implemented; numbers continue from KI-18.
   planned `#3b6f9c`, empty `#94a3b8`, overflow/failed/missing) and uses a thin
   dark `#0f172a` outline only when cells are ≥ 3 px. Opacity could be applied
   via `painter.setOpacity(...)` while painting the basemap and/or the overlay.
+- **Implementation note (awaiting user verification):** `MapCanvas` now has
+  `set_basemap_opacity()` (applied only to the basemap pixmap layer; the
+  attribution stays fully readable). The persistent map pane has a "Basemap
+  opacity" slider (0–100%, default 65%) next to the basemap checkbox / Reset
+  view; the value is persisted in `Settings.basemap_opacity` (0..1, validated)
+  with a debounced settings save. Tile colours were darkened/saturated
+  (`CELL_ALPHA = 190`, ready `#1565b8`, planned `#1b5f97`, empty `#5b6b7f`,
+  missing `#ca8a04`, verify statuses too) and the grid outline is a 1 px
+  `#0b1220` line whenever cells are ≥ 3 px. Offscreen render over a synthetic
+  light basemap looked readable at 65% and 100%; please verify on screen.
 
 ### [ ] KI-21 — Step 3: high zoom levels make the preview laggy or freeze the app
 - **Area:** Step 3 "Zoom & format" (`gui/pages/zoom_page.py`), planned-map
@@ -395,6 +413,16 @@ mode). Not yet triaged/implemented; numbers continue from KI-18.
   `_tile_screen_rect` for each before the visibility test. `draw_grid` is
   already disabled below 3 px per cell, but the per-entry loop still runs on
   every repaint.
+- **Implementation note (awaiting user verification):** Step 3 planned maps
+  use `build_planned_map_model()` → `PlannedGridModel` (uniform planned
+  colour, no per-tile entries, never calls `iter_tiles`; O(1) for millions of
+  tiles). `MapView.paint_overlay` paints only the visible tile range computed
+  from the transform, fills the uniform planned grid with one rectangle, and
+  aggregates sub-pixel preview/verify cells into pixel buckets.
+  `DatasetPreviewModel.entry()` uses an O(1) `_by_tile` map. Regression tests
+  in `tests/unit/test_gui_map_pane.py` cover a >1M-tile zoom-22 plan and
+  thousands of entries zoomed out (render under 1 s). Please try Step 3 at
+  high zoom levels on screen.
 
 ### [ ] KI-22 — Verify report (Step 6): add a tile map and highlight rows on it
 - **Area:** `gui/pages/verify_page.py`, `gui/controllers/verify_controller.py`,
@@ -407,6 +435,16 @@ mode). Not yet triaged/implemented; numbers continue from KI-18.
   basemap like the other maps) linked to the per-tile browser: selecting a row
   highlights (and ideally brings into view) the matching tile cell on the map,
   and clicking a tile on the map could select the matching row/filter.
+- **Implementation note (awaiting user verification):** the Verify tile map
+  lives in the shared right-hand map pane (KI-23) using `MapView`/`MapCanvas`
+  pan/zoom/basemap plumbing, with per-tile status colours (OK green, corrupt
+  red, missing yellow, unexpected purple, skipped-empty slate) and a
+  caption/legend with counts. Selecting a table row highlights the matching
+  tile (and centers it if off-screen); clicking a tile selects and scrolls to
+  its row (switching the filter to All tile records if the row was hidden).
+  Pure model/caption helpers are in `gui/controllers/verify_map.py`; tests in
+  `tests/unit/test_gui_map_pane.py` cover both directions. Please verify on
+  screen with a real verification report.
 
 ### [ ] KI-23 — Whole-app layout: persistent map beside the controls (two-pane layout)
 - **Area:** overall wizard layout (`gui/main_window.py`, pages), `MapCanvas`/
@@ -431,6 +469,18 @@ mode). Not yet triaged/implemented; numbers continue from KI-18.
 - **Notes:** supersedes the standalone KI-19 fix; overlaps KI-22 (Verify-page
   tile map + row↔tile highlighting) — design the pane so that can plug in
   cleanly. Remember AGENTS.md: ask for on-screen review before ticking the box.
+- **Implementation note (awaiting user verification; covers KI-19):**
+  confirmed with the user up front: pane always visible on all steps (source
+  footprint on Step 2, planned grid on Step 4, dataset map on Step 6, verify
+  map on Step 7 via KI-22; Source/LiDAR/Run show a short placeholder), right
+  side ~40% width with a draggable splitter (600/400 px default at 1000×900,
+  300 px minimum pane width), Verify map in the same pane. Implemented as
+  `gui/widgets/map_pane.py` + `MainWindow` splitter; pages kept their
+  `map_view`/`footprint_view` references and signals; the pane toolbar holds
+  the basemap toggle, opacity slider (KI-20) and Reset view; pages remain in
+  QScrollAreas; the dynamic 6/7-step wizard is unchanged. Offscreen screenshots
+  at 1000×900 and 860×700 show the tall map with no clipping; please verify on
+  screen in light and dark mode and tell us what you would change.
 
 ## Notes for the polishing pass
 - Reproduce with Windows dark mode enabled AND disabled; keep

@@ -13,10 +13,20 @@ class WizardPage(QWidget):
 
     changed = Signal()
     busy_changed = Signal(bool)
+    map_caption_changed = Signal(str)
 
     def __init__(self, state: WizardState, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.state = state
+        self._map_caption = ""
+
+    def map_caption(self) -> str:
+        """Caption shown under this page's side map in the persistent map pane."""
+        return self._map_caption
+
+    def _set_map_caption(self, text: str) -> None:
+        self._map_caption = text
+        self.map_caption_changed.emit(text)
 
     def set_step_heading(self, text: str) -> None:
         """Update the page's visible title (step numbers change when LiDAR is skipped)."""

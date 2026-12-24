@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import logging
+from dataclasses import replace
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QCloseEvent, QKeySequence
 from PySide6.QtWidgets import (
     QDialog,
@@ -15,6 +16,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPushButton,
     QScrollArea,
+    QSplitter,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
@@ -33,6 +35,7 @@ from heightpipe.gui.pages.verify_page import VerifyPage
 from heightpipe.gui.pages.zoom_page import ZoomPage
 from heightpipe.gui.settings_dialog import SettingsDialog
 from heightpipe.gui.state import WizardState
+from heightpipe.gui.widgets.map_pane import MapPane
 from heightpipe.gui.widgets.wrapping import apply_wrapping_label_policy
 
 logger = logging.getLogger(__name__)
@@ -61,6 +64,10 @@ class MainWindow(QMainWindow):
             settings=settings if settings is not None else self._load_settings()
         )
         self._busy = False
+        self._settings_save_timer = QTimer(self)
+        self._settings_save_timer.setSingleShot(True)
+        self._settings_save_timer.setInterval(400)
+        self._settings_save_timer.timeout.connect(self._save_settings)
         configure_logging(level=logging.INFO, stream=False, sink=self._emit_log)
 
         self.source_page = SourcePage(self.state)
@@ -121,7 +128,53 @@ class MainWindow(QMainWindow):
             scroll.setWidget(page)
             self.scroll_areas.append(scroll)
             self.stack.addWidget(scroll)
-        root.addWidget(self.stack, 1)
+
+        self.map_pane = MapPane()
+        self.map_pane.register_view("inspect", self.inspect_page.footprint_view)
+        self.map_pane.register_view("zoom", self.zoom_page.map_view)
+        self.map_pane.register_view("preview", self.preview_page.map_view)
+        self.map_pane.register_view("verify", self.verify_page.map_view)
+        self._page_map_key: dict[QWidget, str | None] = {
+            self.source_page: None,
+            self.inspect_page: "inspect",
+            self.lidar_page: None,
+            self.zoom_page: "zoom",
+            self.run_page: None,
+            self.preview_page: "preview",
+            self.verify_page: "verify",
+        }
+        self._page_map_titles = {
+            self.inspect_page: "Source footprint (WGS84)",
+            self.zoom_page: "Planned map (before run)",
+            self.preview_page: "Dataset map",
+            self.verify_page: "Verify tile map",
+        }
+        self._page_empty_messages = {
+            self.source_page: (
+                "Choose a source folder and continue — the source footprint map appears here "
+                "after inspection."
+            ),
+            self.lidar_page: (
+                "The dataset map appears here after the DEM is prepared; tune the LiDAR filter "
+                "on the left with the before/after hillshades."
+            ),
+            self.run_page: (
+                "The tile map appears here after the run — progress, failures and logs stay "
+                "on the left."
+            ),
+            self.verify_page: (
+                "The verification tile map appears here once a verification report is available."
+            ),
+        }
+        self.splitter = QSplitter(Qt.Orientation.Horizontal)
+        self.splitter.setChildrenCollapsible(False)
+        self.splitter.setHandleWidth(6)
+        self.splitter.addWidget(self.stack)
+        self.splitter.addWidget(self.map_pane)
+        self.splitter.setStretchFactor(0, 3)
+        self.splitter.setStretchFactor(1, 2)
+        self.splitter.setSizes([600, 400])
+        root.addWidget(self.splitter, 1)
 
         nav = QWidget()
         nav.setObjectName("navBar")
@@ -144,6 +197,11 @@ class MainWindow(QMainWindow):
         for page in self.all_pages:
             page.changed.connect(self._update_nav)
             page.busy_changed.connect(self._on_busy_changed)
+            page.map_caption_changed.connect(self._on_map_caption_changed)
+        self.map_pane.basemapToggled.connect(self._on_basemap_toggled)
+        self.map_pane.opacityChanged.connect(self._on_opacity_changed)
+        self.map_pane.apply_basemap(self.state.settings.basemap_enabled)
+        self.map_pane.set_opacity(round(float(self.state.settings.basemap_opacity) * 100))
         self.run_page.debug_toggled.connect(self._set_debug_logging)
         self.log_line.connect(self.run_page.append_log)
         self._build_menu()
@@ -216,7 +274,40 @@ class MainWindow(QMainWindow):
         self.stack.setCurrentIndex(stack_index)
         target.on_enter()
         self.scroll_areas[stack_index].verticalScrollBar().setValue(0)
+        self._sync_map_pane(target)
         self._update_nav()
+
+    def _sync_map_pane(self, page: QWidget) -> None:
+        key = self._page_map_key.get(page)
+        if key is None:
+            self.map_pane.show_empty(self._page_empty_messages.get(page, ""), "Map")
+            self.map_pane.set_caption("")
+            return
+        self.map_pane.show_view(key, self._page_map_titles.get(page, "Map"))
+        caption = page.map_caption() if hasattr(page, "map_caption") else ""
+        self.map_pane.set_caption(caption)
+
+    def _on_map_caption_changed(self, text: str) -> None:
+        if self.sender() is self._current_page():
+            self.map_pane.set_caption(text)
+
+    def _on_basemap_toggled(self, checked: bool) -> None:
+        self.state.settings = replace(self.state.settings, basemap_enabled=bool(checked))
+        self._schedule_settings_save()
+
+    def _on_opacity_changed(self, percent: int) -> None:
+        opacity = max(0.0, min(1.0, float(percent) / 100.0))
+        self.state.settings = replace(self.state.settings, basemap_opacity=opacity)
+        self._schedule_settings_save()
+
+    def _schedule_settings_save(self) -> None:
+        self._settings_save_timer.start()
+
+    def _save_settings(self) -> None:
+        try:
+            settings_io.save(None, self.state.settings)
+        except (ConfigError, OSError) as exc:
+            logger.warning("cannot save settings (%s)", exc)
 
     def _update_nav(self) -> None:
         pages = self._visible_pages()
@@ -283,6 +374,8 @@ class MainWindow(QMainWindow):
         if dialog.exec() == QDialog.DialogCode.Accepted and dialog.result_settings is not None:
             self.state.settings = dialog.result_settings
             self.statusBar().showMessage(self._settings_summary())
+            self.map_pane.apply_basemap(self.state.settings.basemap_enabled)
+            self.map_pane.set_opacity(round(float(self.state.settings.basemap_opacity) * 100))
             current = self._current_page()
             if current in (
                 self.inspect_page,
@@ -293,6 +386,7 @@ class MainWindow(QMainWindow):
                 self.verify_page,
             ):
                 current.refresh()
+            self._sync_map_pane(current)
 
     def _show_about(self) -> None:
         QMessageBox.about(
@@ -330,4 +424,7 @@ class MainWindow(QMainWindow):
                 return
         for page in self.all_pages:
             page.shutdown()
+        if self._settings_save_timer.isActive():
+            self._settings_save_timer.stop()
+            self._save_settings()
         event.accept()

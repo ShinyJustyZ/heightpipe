@@ -39,8 +39,9 @@ VERIFY_HINT = (
     "(Run verification again) or the verify command."
 )
 BASEMAP_HINT = (
-    "Optional and toggleable on each map page too. Tiles are fetched asynchronously and "
-    "cached in the user config folder; no network is needed — the fallback is a plain dark grid."
+    "Optional; toggle it and adjust the basemap opacity on the map pane. Tiles are fetched "
+    "asynchronously and cached in the user config folder; no network is needed — the fallback "
+    "is a plain dark grid."
 )
 
 

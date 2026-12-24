@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
-
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -69,7 +67,7 @@ class PreviewPage(WizardPage):
         intro.setObjectName("pageIntro")
         layout.addWidget(intro)
 
-        summary_group = QGroupBox("Dataset map")
+        summary_group = QGroupBox("Dataset summary")
         summary_layout = QVBoxLayout(summary_group)
         self.summary_label = QLabel("Run the pipeline to build tiles, then preview them here.")
         self.summary_label.setWordWrap(True)
@@ -77,25 +75,6 @@ class PreviewPage(WizardPage):
         summary_layout.addWidget(self.summary_label)
         self.map_view = MapView()
         self.map_view.tileClicked.connect(self._on_tile_clicked)
-        summary_layout.addWidget(self.map_view)
-        map_controls = QHBoxLayout()
-        self.map_basemap_check = QCheckBox("Basemap (OpenStreetMap)")
-        self.map_basemap_check.setToolTip(
-            "Show OpenStreetMap tiles under the dataset grid and source footprint (cached "
-            "locally; falls back to a plain grid when offline)."
-        )
-        self.map_basemap_check.toggled.connect(self._on_basemap_toggled)
-        self.map_reset_button = QPushButton("Reset map view (R)")
-        self.map_reset_button.clicked.connect(lambda: self.map_view.fit_view())
-        map_controls.addWidget(self.map_basemap_check)
-        map_controls.addWidget(self.map_reset_button)
-        map_controls.addStretch(1)
-        summary_layout.addLayout(map_controls)
-        self.map_bounds_label = QLabel("")
-        self.map_bounds_label.setObjectName("hintLabel")
-        self.map_bounds_label.setWordWrap(True)
-        self.map_bounds_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        summary_layout.addWidget(self.map_bounds_label)
         self.entry_label = QLabel("")
         self.entry_label.setObjectName("hintLabel")
         self.entry_label.setWordWrap(True)
@@ -176,7 +155,7 @@ class PreviewPage(WizardPage):
         except (HeightPipeError, OSError, ValueError) as exc:
             self.summary_label.setText(f"Preview is unavailable: {exc}")
             self.map_view.set_model(None)
-            self.map_bounds_label.setText("")
+            self._set_map_caption("")
             self._footprints = ()
             return
         if model is None:
@@ -184,7 +163,7 @@ class PreviewPage(WizardPage):
                 "No prepared DEM yet — prepare the DEM on step 2 and run the pipeline first."
             )
             self.map_view.set_model(None)
-            self.map_bounds_label.setText("")
+            self._set_map_caption("")
             self._footprints = ()
             return
         self._model = model
@@ -192,14 +171,13 @@ class PreviewPage(WizardPage):
             self.state.inspection, fallback=model.plan.bounds
         )
         self.summary_label.setText(format_preview_summary(model))
-        self._sync_basemap_controls()
         relayout(self)
         entries = {(entry.x, entry.y) for entry in model.entries}
         selected = self.state.preview_tile
         if selected not in entries:
             selected = default_preview_tile(model)
         self.map_view.set_model(model, selected, footprints=self._footprints)
-        self.map_bounds_label.setText(
+        self._set_map_caption(
             f"Label: Zoom {model.zoom} tile grid · dataset bounds (gold) · "
             f"{format_footprint_caption(self._footprints)}"
         )
@@ -208,17 +186,6 @@ class PreviewPage(WizardPage):
             self._select_tile(selected[0], selected[1])
         else:
             self.tile_view.show_message("No tiles in this plan.")
-
-    def _sync_basemap_controls(self) -> None:
-        enabled = bool(self.state.settings.basemap_enabled)
-        self.map_basemap_check.blockSignals(True)
-        self.map_basemap_check.setChecked(enabled)
-        self.map_basemap_check.blockSignals(False)
-        self.map_view.set_basemap(enabled)
-
-    def _on_basemap_toggled(self, checked: bool) -> None:
-        self.state.settings = replace(self.state.settings, basemap_enabled=bool(checked))
-        self.map_view.set_basemap(bool(checked))
 
     # ------------------------------------------------------------------ tile selection
     def _on_tile_clicked(self, x: int, y: int) -> None:

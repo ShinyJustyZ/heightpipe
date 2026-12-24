@@ -36,6 +36,7 @@ DEFAULT_VERIFY_MODE = VERIFY_FULL
 
 # Optional online basemap layer in the GUI map views (falls back to a plain grid offline).
 DEFAULT_BASEMAP_ENABLED = True
+DEFAULT_BASEMAP_OPACITY = 0.65
 BASEMAP_URL_TEMPLATE = "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
 BASEMAP_ATTRIBUTION = "© OpenStreetMap contributors"
 BASEMAP_MAX_ZOOM = 19

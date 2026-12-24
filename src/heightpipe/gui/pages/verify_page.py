@@ -31,8 +31,10 @@ from heightpipe.gui.controllers.verify_controller import (
     verify_inputs_from_state,
     verify_task,
 )
+from heightpipe.gui.controllers.verify_map import build_verify_map_model, verify_map_caption
 from heightpipe.gui.pages.base import WizardPage
 from heightpipe.gui.state import WizardState
+from heightpipe.gui.widgets.map_view import MapView
 from heightpipe.gui.widgets.wrapping import relayout
 from heightpipe.gui.workers import TaskController, WorkerOutcome, format_progress, progress_percent
 from heightpipe.pipeline.verify_stage import VerifyReport
@@ -61,6 +63,8 @@ class VerifyPage(WizardPage):
         self._displayed_rows: list[TileBrowserRow] = []
         self._sort_column = "status"
         self._sort_descending = False
+        self.map_view = MapView()
+        self.map_view.tileClicked.connect(self._on_tile_clicked)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(24, 16, 24, 16)
@@ -159,11 +163,23 @@ class VerifyPage(WizardPage):
         browser_layout.addWidget(self.table)
         sort_hint = QLabel(
             "Click a column header to sort (Status ascending lists OK tiles first; click again "
-            "to reverse). Use the filter to show only OK tiles."
+            "to reverse). Use the filter to show only OK tiles. Selecting a row highlights the "
+            "tile on the map; clicking a tile selects its row."
         )
         sort_hint.setObjectName("hintLabel")
         sort_hint.setWordWrap(True)
         browser_layout.addWidget(sort_hint)
+        self.legend_label = QLabel(
+            '<span style="color:#1f7a4d">■</span> OK &nbsp; '
+            '<span style="color:#dc2626">■</span> corrupt &nbsp; '
+            '<span style="color:#eab308">■</span> missing &nbsp; '
+            '<span style="color:#9333ea">■</span> unexpected &nbsp; '
+            '<span style="color:#64748b">■</span> skipped empty'
+        )
+        self.legend_label.setTextFormat(Qt.TextFormat.RichText)
+        self.legend_label.setObjectName("hintLabel")
+        self.legend_label.setWordWrap(True)
+        browser_layout.addWidget(self.legend_label)
         self.row_detail_label = QLabel("Select a tile row to inspect its full path and reason.")
         self.row_detail_label.setObjectName("hintLabel")
         self.row_detail_label.setWordWrap(True)
@@ -207,12 +223,25 @@ class VerifyPage(WizardPage):
             self.table.setRowCount(0)
             self.count_label.setText("No tile records yet.")
             self.row_detail_label.setText("")
+            self.map_view.set_model(None)
+            self._set_map_caption("")
             self.status_label.setText(
                 "Ready to verify." if job else "No prepared dataset to verify yet."
             )
             relayout(self)
             return
         self._show_report(report)
+
+    def _show_map(self, report: VerifyReport) -> None:
+        job = self._current_job()
+        plan = job.plan if job is not None else None
+        if plan is None:
+            self.map_view.set_model(None)
+            self._set_map_caption("")
+            return
+        model = build_verify_map_model(report, plan)
+        self.map_view.set_model(model, self.map_view.selected())
+        self._set_map_caption(verify_map_caption(report))
 
     def _show_report(self, report: VerifyReport) -> None:
         self._report = report
@@ -223,6 +252,7 @@ class VerifyPage(WizardPage):
                 if report.ok
                 else "Showing verification report — FAILED; review issues below."
             )
+        self._show_map(report)
         self._rows = build_browser_rows(report)
         issues = [row for row in self._rows if row.status not in ("ok", "skipped_empty")]
         preferred = "issues" if issues else "all"
@@ -291,10 +321,12 @@ class VerifyPage(WizardPage):
             self.table.blockSignals(False)
             self.table.setUpdatesEnabled(True)
         self.row_detail_label.setText("Select a tile row to inspect its full path and reason.")
+        self.map_view.set_selected(None)
 
     def _on_row_selected(self) -> None:
         selected = self.table.selectionModel().selectedRows()
         if not selected:
+            self.map_view.set_selected(None)
             return
         row_index = selected[0].row()
         rows = self._displayed_rows
@@ -304,6 +336,37 @@ class VerifyPage(WizardPage):
             if row.reason:
                 detail += f"\n{row.reason}"
             self.row_detail_label.setText(detail)
+            if row.x is not None and row.y is not None:
+                self.map_view.set_selected((row.x, row.y))
+                self.map_view.ensure_tile_visible(row.x, row.y)
+
+    def _on_tile_clicked(self, x: int, y: int) -> None:
+        """Select (and scroll to) the row matching a tile clicked on the map."""
+        match = next(
+            (row for row in self._displayed_rows if row.x == x and row.y == y),
+            None,
+        )
+        if match is None:
+            match = next((row for row in self._rows if row.x == x and row.y == y), None)
+            if match is None:
+                return
+            index = self.filter_combo.findData("all")
+            if index >= 0 and self.filter_combo.currentIndex() != index:
+                self.filter_combo.blockSignals(True)
+                self.filter_combo.setCurrentIndex(index)
+                self.filter_combo.blockSignals(False)
+                self._apply_filter()
+        row_index = next(
+            (index for index, row in enumerate(self._displayed_rows) if row is match),
+            None,
+        )
+        if row_index is None:
+            return
+        self.table.selectRow(row_index)
+        item = self.table.item(row_index, 0)
+        if item is not None:
+            self.table.scrollToItem(item)
+        self.table.setFocus()
 
     def _copy_bounds(self) -> None:
         text = self.bounds_edit.text().strip()

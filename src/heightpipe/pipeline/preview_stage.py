@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -25,6 +25,10 @@ STATUS_LABELS = {
     STATUS_OVERFLOW: "overflow (rejected)",
     STATUS_FAILED: "failed",
     STATUS_MISSING: "missing",
+    "ok": "OK",
+    "corrupt": "corrupt",
+    "unexpected": "unexpected",
+    "skipped_empty": "skipped empty",
 }
 
 
@@ -76,6 +80,12 @@ class DatasetPreviewModel:
     bounds_fraction: tuple[float, float, float, float]
     ground_resolution_m: float
     unexpected_count: int = 0
+    _by_tile: dict[tuple[int, int], TileMapEntry] = field(
+        init=False, repr=False, compare=False, default_factory=dict
+    )
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "_by_tile", {(item.x, item.y): item for item in self.entries})
 
     @property
     def zoom(self) -> int:
@@ -90,11 +100,8 @@ class DatasetPreviewModel:
         return len(self.entries)
 
     def entry(self, x: int, y: int) -> TileMapEntry | None:
-        """Look up one planned tile's preview status."""
-        for item in self.entries:
-            if item.x == x and item.y == y:
-                return item
-        return None
+        """Look up one planned tile's preview status in O(1)."""
+        return self._by_tile.get((x, y))
 
     def entries_by_status(self, *statuses: str) -> list[TileMapEntry]:
         """Return entries matching any of the given status names, row-major."""
@@ -131,7 +138,8 @@ def _state_for(
     return state
 
 
-def _bounds_fraction(plan: TilePlan) -> tuple[float, float, float, float]:
+def bounds_fraction_for_plan(plan: TilePlan) -> tuple[float, float, float, float]:
+    """Fraction of the plan's tile-grid rect covered by the dataset bounds (overlay)."""
     span = tile_span(plan.zoom)
     tr = plan.tile_range
     grid_x0 = -HALF_CIRCUMFERENCE + tr.min_x * span
@@ -230,7 +238,86 @@ def build_preview_model(
         format_name=fmt_name,
         entries=entries,
         counts=counts,
-        bounds_fraction=_bounds_fraction(plan),
+        bounds_fraction=bounds_fraction_for_plan(plan),
         ground_resolution_m=float(resolution) if resolution > 0 else 0.0,
         unexpected_count=unexpected,
+    )
+
+
+@dataclass(frozen=True)
+class PlannedGridModel:
+    """Uniform planned tile-grid map model (no per-tile entries; safe for huge plans)."""
+
+    plan: TilePlan
+    format_name: str
+    bounds_fraction: tuple[float, float, float, float]
+    ground_resolution_m: float
+    counts: dict[str, int]
+    entries: tuple[TileMapEntry, ...] = ()
+
+    @property
+    def zoom(self) -> int:
+        return self.plan.zoom
+
+    @property
+    def bounds_text(self) -> str:
+        return self.plan.bounds.format_bounds_txt()
+
+    @property
+    def total_tiles(self) -> int:
+        return self.plan.tile_count
+
+    def entry(self, x: int, y: int) -> TileMapEntry | None:
+        tr = self.plan.tile_range
+        if tr.min_x <= x <= tr.max_x and tr.min_y <= y <= tr.max_y:
+            return TileMapEntry(
+                x=x, y=y, status=STATUS_MISSING, reason="planned tile (not run yet)"
+            )
+        return None
+
+    def entries_by_status(self, *statuses: str) -> list[TileMapEntry]:
+        if STATUS_MISSING in statuses:
+            return [
+                TileMapEntry(x=x, y=y, status=STATUS_MISSING) for x, y in self.plan.iter_tiles()
+            ]
+        return []
+
+
+def build_planned_map_model(plan: TilePlan, format_name: str = "png") -> PlannedGridModel:
+    """Cheap planned map model: uniform planned colour, O(1) regardless of tile count."""
+    center_lat = (plan.bounds.min_z + plan.bounds.max_z) / 2.0
+    resolution = resolution_at_zoom(plan.zoom, center_lat)
+    return PlannedGridModel(
+        plan=plan,
+        format_name=str(format_name).lower().lstrip("."),
+        bounds_fraction=bounds_fraction_for_plan(plan),
+        ground_resolution_m=float(resolution) if resolution > 0 else 0.0,
+        counts={STATUS_MISSING: plan.tile_count},
+    )
+
+
+def build_status_map_model(
+    dataset_dir: Path | str,
+    plan: TilePlan,
+    format_name: str,
+    entries: list[TileMapEntry] | tuple[TileMapEntry, ...],
+    *,
+    unexpected_count: int = 0,
+) -> DatasetPreviewModel:
+    """Build a preview model from pre-classified entries (e.g. a verify report)."""
+    items = tuple(entries)
+    counts: dict[str, int] = {status: 0 for status in STATUS_LABELS}
+    for entry in items:
+        counts[entry.status] = counts.get(entry.status, 0) + 1
+    center_lat = (plan.bounds.min_z + plan.bounds.max_z) / 2.0
+    resolution = resolution_at_zoom(plan.zoom, center_lat)
+    return DatasetPreviewModel(
+        dataset_dir=Path(dataset_dir),
+        plan=plan,
+        format_name=str(format_name).lower().lstrip("."),
+        entries=items,
+        counts=counts,
+        bounds_fraction=bounds_fraction_for_plan(plan),
+        ground_resolution_m=float(resolution) if resolution > 0 else 0.0,
+        unexpected_count=unexpected_count,
     )
