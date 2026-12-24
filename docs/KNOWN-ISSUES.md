@@ -16,7 +16,9 @@ Status legend: `[ ]` open · `[x]` fixed and verified.
 > without walking `docs/gui-smoke.md` item by item (the checklist stays as a
 > reference/regression sheet). Follow-up feedback from the user was received
 > afterwards and is logged as **KI-19 … KI-23** (open, at the bottom of this
-> file). Note: KI-15's real-`.las`/`.laz`-data part is still untested because
+> file; **KI-19** is resolved together with the user-approved **KI-23**
+> map-beside-controls layout). Note: KI-15's real-`.las`/`.laz`-data part is
+> still untested because
 > no real LiDAR dataset exists on this machine (synthetic LAS/LAZ coverage is
 > green).
 
@@ -333,13 +335,18 @@ Status legend: `[ ]` open · `[x]` fixed and verified.
 Reported by the user after verifying Stage 8 batch 2 on screen (light + dark
 mode). Not yet triaged/implemented; numbers continue from KI-18.
 
-### [ ] KI-19 — Dataset maps are too small (squished vertically)
+### [ ] KI-19 — Dataset maps are too small (squished vertically) — to be resolved by KI-23
 - **Area:** every dataset map view — Step 2 "Source footprint map (WGS84)"
   (`gui/widgets/source_footprint_panel.py` → `FootprintView`), Step 3
   "Planned map (before run)" and the Preview page dataset map (`MapView` in
   `gui/widgets/map_view.py`).
 - **Reported:** the Step 2 map is "really squished vertically"; the same size
   problem applies to all things that show the dataset map.
+- **Resolution plan (agreed with the user):** do **not** fix this with a
+  separate height-cap tweak. The user wants the squished-map problem tackled
+  by the broader map-beside-controls layout change in **KI-23** (persistent,
+  tall map pane on every page that has a map). Implement and verify together
+  with KI-23, then tick both boxes after the user confirms on screen.
 - **Expected:** larger, taller map views (a comfortable height for inspecting
   footprints/tiles without feeling squeezed), applied consistently across every
   page that shows a dataset map.
@@ -401,16 +408,29 @@ mode). Not yet triaged/implemented; numbers continue from KI-18.
   highlights (and ideally brings into view) the matching tile cell on the map,
   and clicking a tile on the map could select the matching row/filter.
 
-### [ ] KI-23 — Whole-app layout idea: map beside the controls
-- **Area:** overall wizard layout (`gui/main_window.py`, pages).
+### [ ] KI-23 — Whole-app layout: persistent map beside the controls (two-pane layout)
+- **Area:** overall wizard layout (`gui/main_window.py`, pages), `MapCanvas`/
+  `MapView`, page scroll areas, responsive behaviour at 1000×900 and 860×700.
 - **Reported / idea:** "Maybe it's worth changing the layout of the whole app?
   A map on the side with the controls on the other?"
-- **Expected / to discuss with the user:** explore a two-pane layout where the
-  current step's controls sit on one side and a persistent dataset map (or
-  preview) sits on the other, instead of the current single vertical scrolling
-  column. This is an exploratory design question — clarify scope, which pages
-  and expected window sizes with the user before implementing. Overlaps with
-  KI-19 (maps too short) and KI-22 (Verify map).
+- **Decision / status:** the user agreed to try the map-on-the-side idea
+  ("let's try that map on the side idea") and wants **KI-19** (squished maps)
+  handled by this broader layout change rather than by a separate height-cap
+  fix. Treat KI-23 as approved in principle to prototype/implement; confirm
+  concrete details with the user where ambiguous (which pages show the map
+  pane, what the side pane shows on steps without a dataset map, default pane
+  width/splitter behaviour, whether the Verify page map from KI-22 lives in
+  this same pane).
+- **Expected:** a two-pane wizard layout — the current step's controls on one
+  side and a tall, persistent dataset map/preview pane on the other — replacing
+  the current single vertical scrolling column with its hard-capped 200–300 px
+  maps. This should fix KI-19 on every page that shows a dataset map. Keep the
+  per-page basemap toggle (and the KI-20 opacity control) usable, keep the
+  pages scrollable on short windows, and keep the layout usable when resized
+  to 860×700.
+- **Notes:** supersedes the standalone KI-19 fix; overlaps KI-22 (Verify-page
+  tile map + row↔tile highlighting) — design the pane so that can plug in
+  cleanly. Remember AGENTS.md: ask for on-screen review before ticking the box.
 
 ## Notes for the polishing pass
 - Reproduce with Windows dark mode enabled AND disabled; keep

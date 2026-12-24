@@ -16,7 +16,9 @@
   eyes"). All KI boxes in `docs/KNOWN-ISSUES.md` are ticked; the user accepted
   the app without walking `docs/gui-smoke.md` item by item. **Follow-up
   feedback was received afterwards and logged as KI-19 … KI-23** in
-  `docs/KNOWN-ISSUES.md` (open, not yet implemented).
+  `docs/KNOWN-ISSUES.md` (open, not yet implemented). The user agreed to try
+  the **map-on-the-side layout (KI-23)**, which now also covers the squished-map
+  issue (KI-19).
   Still optional/unverified: LiDAR on a real `.las`/`.laz` dataset (none on
   this machine), real runs of the optional CloudCompare/PDAL engines,
   XYZ/ASC/TIN inputs (future scope).
@@ -90,16 +92,20 @@
 **Stage 8 is closed (KI-1 … KI-18 ticked). Next task: the user's follow-up
 feedback, logged as KI-19 … KI-23 in `docs/KNOWN-ISSUES.md`:**
 
-1. Triage and implement the five open items in small modules with tests, update
+1. Triage and implement the open items in small modules with tests, update
    docs, commit, and ask for on-screen verification as usual:
-   - **KI-19** — dataset maps too small / squished vertically (all map views).
+   - **KI-23** — **approved to try:** two-pane layout with a persistent map
+     beside the controls (supersedes the standalone KI-19 fix; deals with
+     squished maps everywhere). Clarify concrete details with the user where
+     ambiguous (pages that show the map pane, pane on steps without a map,
+     default width/splitter, whether the Verify map from KI-22 lives there).
+   - **KI-19** — dataset maps too small / squished vertically: **do not fix
+     separately** — resolved and verified as part of KI-23.
    - **KI-20** — tile-grid contrast on the light OSM basemap + basemap opacity
      slider so the basemap is not completely hidden.
    - **KI-21** — Step 3: high zoom levels make the preview laggy / freeze.
    - **KI-22** — Verify report (Step 6): tile map + clicking a row highlights
-     the tile on the map.
-   - **KI-23** — exploratory whole-app layout idea (map beside the controls) —
-     clarify scope with the user before implementing; overlaps KI-19/KI-22.
+     the tile on the map (overlaps KI-23's map pane).
 2. Optional / out-of-scope items that remain open:
    - No real `.las`/`.laz` dataset exists on this machine: ask the user for one
      to verify the LiDAR path on real data (synthetic LAS/LAZ coverage is green;
@@ -130,7 +136,13 @@ earlier but left unticked.
 - **KI-22:** Step 6 (Verify report) — maybe add a tile map there too; clicking a
   row should highlight the tile on the map.
 - **KI-23:** idea for the whole-app layout — map on one side, controls on the
-  other (exploratory, clarify with the user).
+  other.
+- **Layout decision (follow-up):** the user agreed to try the map-on-the-side
+  idea ("let's try that map on the side idea") and asked that the squished-map
+  problem (KI-19) be handled by this broader layout change instead of a
+  separate map-height fix. KI-23 is therefore the approved approach covering
+  KI-19; concrete details (map pane on which pages, default width/splitter,
+  relation to KI-22's Verify map) are still to confirm with the user.
 
 **Batch 2 implementation log (user-verified, see entry above):**
 

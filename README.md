@@ -142,7 +142,8 @@ pan/zoom map, profile hover readout, sortable OK tiles, re-verify freeze fix,
 zstd hints, verification modes, group-box titles) — is user-verified in light
 and dark mode; all Stage 8 items (KI-1 … KI-18) in
 [`docs/KNOWN-ISSUES.md`](docs/KNOWN-ISSUES.md) are closed. Follow-up feedback
-from the user is logged as open items KI-19 … KI-23 in the same file. See
+from the user is logged as open items KI-19 … KI-23 in the same file (KI-19
+will be resolved together with the KI-23 map-beside-controls layout). See
 [`docs/STATUS.md`](docs/STATUS.md) for live details. The real provider dataset
 is tiled and verified in both formats (see below).
 
