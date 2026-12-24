@@ -12,23 +12,19 @@ plan with checkboxes.
   web-mercator elevation tiles (Terrarium PNG by default, QET1 opt-in) plus a
   `bounds.txt` file for Terra++ / TerraPlusMinus custom terrain datasets.
 - **Current state:** **Stages 0–8 are complete.** Headless core/CLI and GUI
-  (through Stage 7) are signed off; all Stage 8 polish items KI-1 … KI-18 are
-  implemented and **user-verified** on screen in Windows light + dark mode
-  (all boxes ticked in `docs/KNOWN-ISSUES.md`), together with README/docs,
-  packaging notes, robustness, performance pass and real-data PNG + QET1 QA.
-  The user accepted the app without walking `docs/gui-smoke.md` item by item.
-- **Next task:** implement the user's follow-up feedback logged as **KI-19 …
-  KI-23** in `docs/KNOWN-ISSUES.md`. **KI-23 is approved to try:** a two-pane
-  layout with a persistent map beside the controls — it also covers **KI-19**
-  (squished dataset maps, no separate height-cap fix). Remaining items: KI-20
-  tile-grid contrast on the light OSM basemap + basemap opacity slider; KI-21
-  Step 3 high-zoom lag/freeze; KI-22 Verify-report tile map + row highlight
-  (overlaps KI-23's map pane). Clarify concrete layout details with the user
-  where ambiguous, implement with tests, update docs, commit and ask for
-  on-screen verification (live details in `docs/STATUS.md`).
-  Optional/unverified items that remain: LiDAR on a real `.las`/`.laz` dataset
-  (none on this machine yet), real runs of optional CloudCompare/PDAL engines,
-  XYZ/ASC/TIN inputs (future scope).
+  (through Stage 7) are signed off; **all known issues KI-1 … KI-26** in
+  `docs/KNOWN-ISSUES.md` are implemented and **user-verified** on screen in
+  Windows light + dark mode (all boxes ticked), including the Stage 8 polish
+  batches, the map-beside-controls layout (KI-19 … KI-23) and the follow-ups
+  KI-24 … KI-26 (tile opacity slider, Run-step tile map, Verify "Open output
+  folder" button), together with README/docs, packaging notes, robustness,
+  performance pass and real-data PNG + QET1 QA. The user accepted the app
+  without walking `docs/gui-smoke.md` item by item.
+- **Next task:** none — no open KI; wait for new user feedback. Optional /
+  out-of-scope items that remain: LiDAR on a real `.las`/`.laz` dataset (none
+  on this machine yet), real runs of optional CloudCompare/PDAL engines, the
+  OSM basemap User-Agent contact URL (pending a GitHub repo URL), XYZ/ASC/TIN
+  inputs (future scope). Live details in `docs/STATUS.md`.
 - **Workflow:** take the next unchecked task → implement in small modules →
   add tests → `python -m pytest -q` → commit (`Stage N: <summary>`) → tick the
   checkbox in `PLAN.md` and update `docs/STATUS.md`.

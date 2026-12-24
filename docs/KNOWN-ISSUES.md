@@ -17,8 +17,9 @@ Status legend: `[ ]` open · `[x]` fixed and verified.
 > reference/regression sheet). **Follow-up batch (KI-19 … KI-23):** verified
 > by the user on screen (map pane "looks really good", zoom fine, "everything
 > else looks fine") and ticked; **KI-19** was ticked together with **KI-23**.
-> New follow-up feedback is logged as **KI-24 … KI-26** at the bottom of this
-> file (implemented, awaiting user verification). Note: KI-15's real-`.las`/
+> **Follow-up batch 2 (KI-24 … KI-26):** verified by the user on screen in
+> Windows light and dark mode and ticked. **All KI boxes in this file are
+> ticked.** Note: KI-15's real-`.las`/
 > `.laz`-data part is still untested because no real LiDAR dataset exists on
 > this machine (synthetic LAS/LAZ coverage is green).
 
@@ -485,14 +486,14 @@ boxes ticked. Numbers continue from KI-18.
   at 1000×900 and 860×700 show the tall map with no clipping; please verify on
   screen in light and dark mode and tell us what you would change.
 
-## Feedback after KI-19 … KI-23 verification (open — KI-24 … KI-26)
+## Feedback after KI-19 … KI-23 verification (KI-24 … KI-26 — verified)
 
 Reported by the user after verifying the map-pane batch on screen: the map on
 the side "looks really good", zoom is fine, and "everything else looks fine";
 three follow-ups (numbers continue from KI-23). Implemented with tests,
-awaiting user on-screen verification.
+verified by the user on screen (light and dark mode) and ticked.
 
-### [ ] KI-24 — Tile overlay opacity slider (reduce the squares' opacity, not the basemap)
+### [x] KI-24 — Tile overlay opacity slider (reduce the squares' opacity, not the basemap)
 - **Area:** map-pane toolbar (`gui/widgets/map_pane.py`), tile painting
   (`gui/widgets/map_view.py`), `Settings` (`config/settings.py`/`defaults.py`).
 - **Reported:** "Ah, that's not what I meant by basemap opacity. I meant to
@@ -501,17 +502,16 @@ awaiting user on-screen verification.
 - **Expected:** keep the working basemap opacity slider and add a separate
   tile/square opacity control so the user can fade the status-coloured tile
   cells and see the basemap underneath; persisted like the other map settings.
-- **Implementation note (awaiting user verification):** added a second
-  "Tile opacity" slider (0–100%, default 75%) below "Basemap opacity" in the
-  map-pane toolbar. `MapView.set_tile_opacity()` scales the alpha of all
-  status fills (planned/ready/empty/overflow/failed/missing and verify
+- **Implementation note (verified by user on screen and ticked):** added a
+  second "Tile opacity" slider (0–100%, default 75%) below "Basemap opacity"
+  in the map-pane toolbar. `MapView.set_tile_opacity()` scales the alpha of
+  all status fills (planned/ready/empty/overflow/failed/missing and verify
   statuses) without touching the basemap, attribution, bounds outline or
   grid lines. Persisted as `Settings.tile_opacity` (0..1, validated) with the
   same debounced save as `basemap_opacity`. Offscreen widget tests cover the
-  slider, view alpha, and persistence; please check on screen (especially over
-  a light OSM basemap).
+  slider, view alpha, and persistence.
 
-### [ ] KI-25 — Step 4 Run: show the tile map on the Run step after completion + clearer wording
+### [x] KI-25 — Step 4 Run: show the tile map on the Run step after completion + clearer wording
 - **Area:** `gui/pages/run_page.py`, `gui/main_window.py` map-pane wiring.
 - **Reported:** "In step 4, I finished the run but the map still didn't
   appear. Is that supposed to happen? The wording implies that the tiles will
@@ -521,30 +521,30 @@ awaiting user on-screen verification.
   map pane as soon as the run completes, and make the before-run caption
   explicit that the map appears here after the run finishes (it also stays
   available on the Preview/logical next steps).
-- **Implementation note (awaiting user verification):** `RunPage` now owns a
-  `MapView` registered in the shared map pane as "Tile map after run".
+- **Implementation note (verified by user on screen and ticked):** `RunPage`
+  now owns a `MapView` registered in the shared map pane as "Tile map after run".
   `RunPage._sync_map()` clears the map and sets the caption "Tile map appears
   here after the run finishes." before/during the run, and after completion
   builds the dataset preview model from `state.last_run` (written/empty/
   overflow/failed cells + source footprints) with a "Run complete — tile map
   at zoom …" caption; cancelled/failed runs clear it. The map pane no longer
   shows the old Run placeholder. Tests cover the before/after map states and
-  MainWindow view switching; please verify on screen.
+  MainWindow view switching.
 
-### [ ] KI-26 — Step 6 Verify report: "Open output folder" button
+### [x] KI-26 — Step 6 Verify report: "Open output folder" button
 - **Area:** `gui/pages/verify_page.py`.
 - **Reported:** "In step 6, can you add a button that just opens the folder
   where the output is?"
 - **Expected:** a button on the Verify report page that opens the dataset
   output folder (the folder with `bounds.txt` and the zoom tile folders) in the
   system file manager; disabled when the folder does not exist yet.
-- **Implementation note (awaiting user verification):** added an "Open output
-  folder" button next to "Run verification again" (tooltip explains it opens
-  the dataset folder). It resolves the report dataset dir (or the current
-  verify job output dir), stays disabled until that folder exists, and opens
-  it with `QDesktopServices.openUrl(QUrl.fromLocalFile(...))`; if opening
-  fails a readable warning is shown. Offscreen test mocks the external open
-  call and checks the enabled/disabled behavior; please verify on screen.
+- **Implementation note (verified by user on screen and ticked):** added an
+  "Open output folder" button next to "Run verification again" (tooltip
+  explains it opens the dataset folder). It resolves the report dataset dir
+  (or the current verify job output dir), stays disabled until that folder
+  exists, and opens it with `QDesktopServices.openUrl(QUrl.fromLocalFile(...))`;
+  if opening fails a readable warning is shown. Offscreen test mocks the
+  external open call and checks the enabled/disabled behavior.
 
 ## Notes for the polishing pass
 - Reproduce with Windows dark mode enabled AND disabled; keep

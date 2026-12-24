@@ -20,15 +20,18 @@
   Verify-report tile map with row↔tile selection (KI-22), stronger tile-grid
   contrast + basemap opacity slider (KI-20), and the huge-plan Step 3
   performance fix (KI-21). User feedback: map on the side "looks really
-  good", zoom is fine, "everything else looks fine". **New follow-up
-  feedback is logged as KI-24 … KI-26** in `docs/KNOWN-ISSUES.md` (tile
-  overlay opacity slider, Run-step tile map + wording, Verify "Open output
-  folder" button) — implemented, awaiting user on-screen verification.
+  good", zoom is fine, "everything else looks fine". **Follow-up feedback
+  KI-24 … KI-26** in `docs/KNOWN-ISSUES.md` (tile overlay opacity slider,
+  Run-step tile map + wording, Verify "Open output folder" button) was
+  **verified by the user on screen (light and dark mode) and ticked** — all
+  KI boxes are closed.
   Still optional/unverified: LiDAR on a real `.las`/`.laz` dataset (none on
   this machine), real runs of the optional CloudCompare/PDAL engines,
   XYZ/ASC/TIN inputs (future scope).
-- **Last commit:** `KI-24..KI-26: tile opacity, run map, open output folder`
-  (see `git log`).
+- **Last commit:** `docs: mark KI-24 .. KI-26 verified and close all KIs`
+  (see `git log`; code landed in `KI-24..KI-26: tile opacity, run map, open
+  output folder` and `GUI: basemap cache revalidation, clickable attribution,
+  provider settings`).
 - **Code state:** Stage 0 core/config/util + Stage 1 `geo/` + Stage 2
   `formats/` + `tiling/` + Stage 3 `pipeline/` + Stage 4 `lidar/` + Stage 5
   GUI foundation + Stage 6 preview (`preview/colormap.py`, `hillshade.py`,
@@ -142,24 +145,27 @@
 
 ## Next task (start here)
 
-**KI-19 … KI-23 are verified by the user and ticked. KI-24 … KI-26 are
-implemented and awaiting user verification on screen:**
+**All known issues (KI-1 … KI-26) are verified by the user and ticked; no open
+KI remains.** No active implementation task — waiting for new user feedback.
 
-1. Ask the user to launch the GUI and check the KI-24 … KI-26 items in
-   `docs/KNOWN-ISSUES.md` (tile opacity slider vs basemap opacity, Run-step
-   tile map after completion + wording, Verify "Open output folder" button) in
-   light and dark mode, then tick them.
-2. Optional / out-of-scope items that remain open:
-   - No real `.las`/`.laz` dataset exists on this machine: ask the user for one
-     to verify the LiDAR path on real data (synthetic LAS/LAZ coverage is green;
-     CloudCompare/PDAL are still not installed — external tuning is covered by
-     fake-backend tests and shows a readable "not installed" error in the GUI).
-   - XYZ/ASC/TIN inputs remain unimplemented future scope.
-   - A hard-killed run may leave `.hp_tmp_*.tmp` temp files next to outputs
-     (ignored by resume).
-   - `verify_page.py`/`inspect_page.py` exceed the soft ~300-line guideline.
+Optional / out-of-scope items that remain open:
+- No real `.las`/`.laz` dataset exists on this machine: ask the user for one
+  to verify the LiDAR path on real data (synthetic LAS/LAZ coverage is green;
+  CloudCompare/PDAL are still not installed — external tuning is covered by
+  fake-backend tests and shows a readable "not installed" error in the GUI).
+- OSM basemap User-Agent contact URL/email: still open until a GitHub repo URL
+  exists (version is read from package metadata, currently 0.1.0).
+- XYZ/ASC/TIN inputs remain unimplemented future scope.
+- A hard-killed run may leave `.hp_tmp_*.tmp` temp files next to outputs
+  (ignored by resume).
+- `verify_page.py`/`inspect_page.py` exceed the soft ~300-line guideline.
 
-### Follow-up feedback implementation log (KI-24 … KI-26, awaiting user verification)
+### Follow-up feedback implementation log (KI-24 … KI-26, verified by user)
+
+**User verification:** the user verified KI-24 (tile opacity slider), KI-25
+(Run-step tile map after completion + wording) and KI-26 (Verify "Open output
+folder" button) on screen in Windows light and dark mode and asked for them to
+be closed; all three boxes are ticked in `docs/KNOWN-ISSUES.md`.
 
 - **KI-24 (tile overlay opacity):** the map-pane toolbar keeps the working
   "Basemap opacity" slider and adds a second "Tile opacity" slider (0–100%,
