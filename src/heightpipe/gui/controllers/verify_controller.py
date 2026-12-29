@@ -128,12 +128,12 @@ def verify_task(
     return WorkerOutcome(
         kind="verify",
         ok=True,
-        payload={"report": report, "summary": report.to_dict()},
+        payload={"report": report, "summary": report.summary_dict()},
     )
 
 
 def build_browser_rows(report: VerifyReport) -> list[TileBrowserRow]:
-    """Convert a VerifyReport's tile records into browser rows (legacy fallback included)."""
+    """Convert a VerifyReport's detailed records (or capped legacy lists) into browser rows."""
     records: list[TileVerifyResult] = list(report.tiles)
     if not records:
         records = _legacy_records(report)
@@ -162,22 +162,24 @@ def build_browser_rows(report: VerifyReport) -> list[TileBrowserRow]:
 
 
 def _legacy_records(report: VerifyReport) -> list[TileVerifyResult]:
+    from heightpipe.pipeline.verify_tiles import tile_coords
+
     records = [
         TileVerifyResult(
-            rel=item.get("path", ""),
-            x=None,
-            y=None,
+            rel=str(item.get("path", "")),
+            x=tile_coords(str(item.get("path", "")))[0],
+            y=tile_coords(str(item.get("path", "")))[1],
             status="corrupt",
-            reason=item.get("reason", ""),
+            reason=str(item.get("reason", "")),
         )
         for item in report.corrupt
     ]
-    records.extend(
-        TileVerifyResult(rel=rel, x=None, y=None, status="missing") for rel in report.missing
-    )
-    records.extend(
-        TileVerifyResult(rel=rel, x=None, y=None, status="unexpected") for rel in report.unexpected
-    )
+    for rel in report.missing:
+        x, y = tile_coords(rel)
+        records.append(TileVerifyResult(rel=rel, x=x, y=y, status="missing"))
+    for rel in report.unexpected:
+        x, y = tile_coords(rel)
+        records.append(TileVerifyResult(rel=rel, x=x, y=y, status="unexpected"))
     return records
 
 
@@ -222,10 +224,8 @@ def sort_browser_rows(
 
 
 def ok_tile_count(report: VerifyReport) -> int:
-    """Number of tiles that decoded cleanly (records when available, else count-based)."""
-    if report.tiles:
-        return sum(1 for tile in report.tiles if tile.status == "ok")
-    return max(0, report.actual_tiles - len(report.corrupt))
+    """Number of tiles that decoded cleanly (aggregate count, falling back to records)."""
+    return report.ok_tile_count
 
 
 def filter_browser_rows(
@@ -248,7 +248,7 @@ def filter_browser_rows(
 
 def report_stats(report: VerifyReport) -> list[tuple[str, str]]:
     """Headline chip values for the Verify report card."""
-    issues = len(report.missing) + len(report.corrupt) + len(report.unexpected)
+    issues = report.missing_count + report.corrupt_count + report.unexpected_count
     return [
         (f"{ok_tile_count(report):,}", "Tiles OK"),
         (f"{issues:,}", "Issues"),
@@ -265,8 +265,8 @@ def format_report_summary(report: VerifyReport, plan: Any | None = None) -> str:
         f"Dataset: {report.dataset_dir}",
         f"Tiles expected {report.expected_tiles}, actual {report.actual_tiles}, "
         f"OK {ok_tile_count(report)}, skipped empty {report.skipped_empty}",
-        f"Missing: {len(report.missing)}  ·  Corrupt: {len(report.corrupt)}  ·  "
-        f"Unexpected: {len(report.unexpected)}  ·  "
+        f"Missing: {report.missing_count}  ·  Corrupt: {report.corrupt_count}  ·  "
+        f"Unexpected: {report.unexpected_count}  ·  "
         f"Bounds: {'OK' if report.bounds_ok else 'MISMATCH'}",
         f"Empty / NoData area: {report.nodata_fraction * 100:.1f}%",
     ]

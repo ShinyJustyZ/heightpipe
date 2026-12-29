@@ -169,6 +169,8 @@ def test_load_invalid_value_raises_config_error(tmp_path):
         (dict(resolution=256.0), "resolution"),
         (dict(verify_mode="quick"), "verify_mode"),
         (dict(verify_mode=None), "verify_mode"),
+        (dict(verify_detail="everything"), "verify_detail"),
+        (dict(verify_detail=None), "verify_detail"),
         (dict(basemap_enabled="yes"), "basemap_enabled"),
         (dict(basemap_opacity=-0.1), "basemap_opacity"),
         (dict(basemap_opacity=1.1), "basemap_opacity"),

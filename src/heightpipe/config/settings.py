@@ -33,6 +33,7 @@ class Settings:
     resolution: int = defaults.DEFAULT_RESOLUTION
     lidar_config: dict[str, Any] = field(default_factory=dict)
     verify_mode: str = defaults.DEFAULT_VERIFY_MODE
+    verify_detail: str = defaults.DEFAULT_VERIFY_DETAIL
     basemap_enabled: bool = defaults.DEFAULT_BASEMAP_ENABLED
     basemap_opacity: float = defaults.DEFAULT_BASEMAP_OPACITY
     tile_opacity: float = defaults.DEFAULT_TILE_OPACITY
@@ -90,6 +91,11 @@ class Settings:
             raise ConfigError(
                 f"verify_mode must be one of {defaults.ALLOWED_VERIFY_MODES}, "
                 f"got {self.verify_mode!r}"
+            )
+        if self.verify_detail not in defaults.ALLOWED_VERIFY_DETAILS:
+            raise ConfigError(
+                f"verify_detail must be one of {defaults.ALLOWED_VERIFY_DETAILS}, "
+                f"got {self.verify_detail!r}"
             )
         if not isinstance(self.basemap_enabled, bool):
             raise ConfigError(f"basemap_enabled must be a boolean, got {self.basemap_enabled!r}")

@@ -84,6 +84,8 @@ def inspect_tile(
     fmt: TileFormat,
     settings: Settings,
     sampler: TileSampler | None = None,
+    *,
+    zoom: int | None = None,
 ) -> TileVerifyResult:
     """Decode one tile and compare it with the source sampler; never raises for tile problems."""
     x, y = tile_coords(rel)
@@ -121,8 +123,9 @@ def inspect_tile(
         grid_err = float(np.max(np.abs(scaled - np.rint(scaled))) / scale)
     source_err = None
     if sampler is not None and np.any(valid) and x is not None and y is not None:
+        tile_zoom = zoom if zoom is not None else settings_zoom(rel)
         try:
-            sample = sampler.read_tile(settings_zoom(rel), x, y)
+            sample = sampler.read_tile(tile_zoom, x, y)
         except (HeightPipeError, ValueError, IndexError):
             sample = None
         if sample is not None:

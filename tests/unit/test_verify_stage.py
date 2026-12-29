@@ -40,15 +40,135 @@ def test_verify_clean_dataset_reports_ok_and_nodata(tmp_path, name):
     report = verify_dataset(out, plan, name, settings)
     assert report.ok, report.issues
     assert report.expected_tiles == report.actual_tiles == 2
+    assert report.ok_tiles == 2
     assert report.bounds_ok and report.missing == [] and report.corrupt == []
-    assert len(report.tiles) == 2
-    assert all(tile.status == "ok" for tile in report.tiles)
-    assert all(tile.nodata_pixels * 2 == tile.total_pixels for tile in report.tiles)
-    assert [tile.rel for tile in report.tiles] == [f"1/0/0{fmt.ext}", f"1/1/0{fmt.ext}"]
-    assert report.to_dict()["tiles"][0]["status"] == "ok"
+    # Aggregate-only by default: no per-tile records for OK tiles, compact to_dict.
+    assert report.tiles == [] and report.detail == "issues"
+    assert "tiles" not in report.to_dict()
+    assert report.to_dict()["ok_tiles"] == 2
     assert report.nodata_fraction == pytest.approx(0.5)
+    detail = verify_dataset(out, plan, name, settings, detail="full")
+    assert len(detail.tiles) == 2
+    assert all(tile.status == "ok" for tile in detail.tiles)
+    assert all(tile.nodata_pixels * 2 == tile.total_pixels for tile in detail.tiles)
+    assert [tile.rel for tile in detail.tiles] == [
+        f"1/0/0{fmt.ext}",
+        f"1/1/0{fmt.ext}",
+    ]
+    assert detail.to_dict(include_tiles=True)["tiles"][0]["status"] == "ok"
+    assert len(detail.to_dict(include_tiles=True)["tiles"]) == 2
+    assert "tiles" not in detail.to_dict()
+    sample = verify_dataset(out, plan, name, settings, detail="sample")
+    assert len(sample.tiles) == 2 and all(tile.status == "ok" for tile in sample.tiles)
     if name == "qet1":
         assert report.qet1_error_limit == pytest.approx(0.25) and report.qet1_max_error == 0.0
+
+
+def test_verify_report_caps_lists_and_counts_and_cancels_missing_phase(tmp_path):
+    from heightpipe.core.errors import CancelledError
+    from heightpipe.core.events import CancelToken
+
+    settings = Settings(output_format="png", resolution=8, workers=1)
+    bounds = Bounds(0.0, 0.0, 1.0, 1.0)
+    from heightpipe.core.models import TileRange as TR
+
+    plan = TilePlan(zoom=3, bounds=bounds, tile_range=TR(3, 0, 7, 0, 7))
+    out = tmp_path / "ManyMissing"
+    write_bounds(out, bounds)
+    (out / "3").mkdir(parents=True)
+    report = verify_dataset(out, plan, "png", settings)
+    assert not report.ok
+    assert report.expected_tiles == 64
+    assert report.missing_count == 64 and len(report.missing) == 50
+    assert report.issues.count("64 expected tile(s) are missing") == 1
+    assert len(report.tiles) == 64 and all(tile.status == "missing" for tile in report.tiles)
+
+    events = []
+    token = CancelToken()
+
+    def progress(event):
+        events.append(event)
+        if event.message.startswith("checked missing"):
+            token.cancel()
+
+    with pytest.raises(CancelledError):
+        verify_dataset(out, plan, "png", settings, progress=progress, cancel_token=token)
+    assert any("missing tile candidate" in event.message for event in events)
+    assert not any("decoding" in event.message for event in events)
+
+
+def test_verify_progress_order_and_parallel_decode_equivalence(tmp_path, monkeypatch):
+    from heightpipe.pipeline import verify_stage
+
+    settings = Settings(output_format="png", resolution=8, workers=1)
+    bounds = Bounds(0.0, 0.0, 1.0, 1.0)
+    from heightpipe.core.models import TileRange as TR
+
+    plan = TilePlan(zoom=3, bounds=bounds, tile_range=TR(3, 0, 1, 0, 1))
+    out = tmp_path / "Parity"
+    write_bounds(out, bounds)
+    fmt = get_format("png")
+    elev = np.full((8, 8), 3.0)
+    nodata = np.zeros((8, 8), dtype=bool)
+    for x, y in ((0, 0), (1, 0), (0, 1)):
+        fmt.encode(elev, nodata, out / "3" / str(x) / f"{y}.png", settings)
+    events = []
+    sequential = verify_dataset(out, plan, "png", settings, detail="sample", progress=events.append)
+    messages = [event.message for event in events]
+    check_index = next(i for i, m in enumerate(messages) if "missing tile candidate" in m)
+    decode_index = next(i for i, m in enumerate(messages) if m.startswith("decoding"))
+    assert check_index < decode_index
+    assert sequential.missing_count == 1 and sequential.ok_tiles == 3
+    assert [tile.rel for tile in sequential.tiles if tile.status == "ok"] == [
+        "3/0/0.png",
+        "3/1/0.png",
+        "3/0/1.png",
+    ]
+
+    from collections import deque
+
+    from heightpipe.pipeline.verify_worker import decode_chunk
+
+    class _Pool:
+        def __init__(self, max_workers):
+            self.in_flight = 0
+            self.max_in_flight = 0
+            self.payloads = []
+            self.queue = deque()
+
+        def submit(self, _fn, payload):
+            pool = self
+
+            class _Future:
+                def result(self_inner):
+                    pool.in_flight -= 1
+                    return decode_chunk(payload)
+
+            self.queue.append(_Future())
+            self.payloads.append(payload)
+            self.in_flight += 1
+            self.max_in_flight = max(self.max_in_flight, self.in_flight)
+            return self.queue[-1]
+
+        def shutdown(self, wait=True, cancel_futures=False):
+            return True
+
+    pool = _Pool(2)
+    monkeypatch.setattr(verify_stage, "ProcessPoolExecutor", lambda max_workers: pool)
+    parallel_settings = Settings(output_format="png", resolution=8, workers=2)
+    monkeypatch.setattr(verify_stage.defaults, "VERIFY_PARALLEL_MIN_TILES", 2)
+    events2 = []
+    parallel = verify_dataset(
+        out, plan, "png", parallel_settings, detail="sample", progress=events2.append
+    )
+    assert parallel.ok == sequential.ok
+    assert parallel.ok_tiles == sequential.ok_tiles
+    assert parallel.missing_count == sequential.missing_count
+    assert [t.rel for t in parallel.tiles] == [t.rel for t in sequential.tiles]
+    assert [t.status for t in parallel.tiles] == [t.status for t in sequential.tiles]
+    assert pool.max_in_flight <= 4
+    assert events2[-1].done == events2[-1].total
+    assert events2[-1].message in ("verification complete", "verification failed")
 
 
 def test_verify_catches_missing_corrupt_and_bounds_mismatch(tmp_path):

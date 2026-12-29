@@ -289,7 +289,11 @@ def cmd_verify(args: argparse.Namespace) -> int:
         has_qet1 = root.is_dir() and any(root.rglob("*.qet1"))
         fmt_name = "qet1" if has_qet1 else "png"
     settings = settings_for_args(args)
-    settings = replace(settings, output_format=fmt_name)
+    settings = replace(
+        settings,
+        output_format=fmt_name,
+        verify_detail=getattr(args, "detail", None) or settings.verify_detail,
+    )
     settings.validate()
     bounds = parse_bounds_txt(bounds_path(dataset))
     plan = plan_tiles(bounds, zoom)
@@ -299,6 +303,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
         fmt_name,
         settings,
         source_path=Path(args.source) if args.source else None,
+        detail=settings.verify_detail,
     )
     if args.json:
         _print_json(report.to_dict())

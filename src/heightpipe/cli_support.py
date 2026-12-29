@@ -161,6 +161,7 @@ def settings_for_args(args: argparse.Namespace):
         resampling=getattr(args, "resampling", None) or base.resampling,
         workers=int(args.workers) if getattr(args, "workers", None) is not None else base.workers,
         verify_mode=verify_mode or base.verify_mode,
+        verify_detail=getattr(args, "verify_detail", None) or base.verify_detail,
     )
 
 

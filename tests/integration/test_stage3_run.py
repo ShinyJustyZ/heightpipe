@@ -59,9 +59,7 @@ def test_run_pipeline_png_and_qet1_layout_and_bounds(make_geotiff, tmp_path):
     assert parse_bounds_txt(result.bounds_file) == result.prepare.bounds
     assert result.verify.source_max_error is not None
     assert result.verify.source_max_error <= 1.0 / 256.0 + 0.001
-    assert result.verify.tiles and all(tile.status == "ok" for tile in result.verify.tiles)
-    assert all(tile.source_max_error is not None for tile in result.verify.tiles)
-    assert max(tile.source_max_error for tile in result.verify.tiles) <= 1.0 / 256.0 + 0.001
+    assert result.verify.ok_tiles == result.plan.tile_count
     bounds, zoom, zoom_dir = _mock_processor_discovery(out / "Demo")
     assert zoom == 8 and bounds["minX"] == pytest.approx(result.prepare.bounds.min_x)
     png_tiles = list(zoom_dir.rglob("*.png"))
@@ -162,7 +160,8 @@ def test_verify_modes_fast_skip_and_cli_flags(make_geotiff, tmp_path, monkeypatc
     assert fast.ok and fast.verify is not None and fast.verify.ok
     assert fast.verify_mode == "fast" and fast.verify.source_max_error is None
     assert fast.verify.actual_tiles == fast.plan.tile_count
-    assert all(tile.source_max_error is None for tile in fast.verify.tiles)
+    assert fast.verify.ok_tiles == fast.plan.tile_count
+    assert fast.verify.source_max_error is None
     assert any("fast verification" in message for message in fast.messages)
     assert fast.verify.qet1_max_error is None
 

@@ -1,85 +1,29 @@
-"""Verification report model and per-tile/bounds checks used by verify_dataset."""
+"""Bounds, missing-tile splitting, result aggregation and report finalization for verification."""
 
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass, field
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
-from heightpipe.config.settings import Settings
+from heightpipe.config import defaults
 from heightpipe.core.errors import HeightPipeError
 from heightpipe.core.paths import bounds_path
-from heightpipe.formats.base import TileFormat
 from heightpipe.pipeline.bounds_out import bounds_match, parse_bounds_txt
 from heightpipe.pipeline.verify_progress import VerifyProgress
+from heightpipe.pipeline.verify_report import VerifyReport
 from heightpipe.pipeline.verify_tiles import (
     STATUS_OK,
     STATUS_SKIPPED_EMPTY,
     TileVerifyResult,
-    inspect_tile,
     missing_result,
-    tile_coords,
 )
 from heightpipe.tiling.sampler import TileSampler
-from heightpipe.tiling.state import load_dataset_state
+from heightpipe.tiling.state import TileState, load_dataset_state
 
 TOLERANCE_MARGIN = 0.001
 logger = logging.getLogger(__name__)
-
-
-@dataclass
-class VerifyReport:
-    """Verification outcome for one dataset zoom folder."""
-
-    ok: bool
-    dataset_dir: Path
-    zoom: int
-    format_name: str
-    expected_tiles: int
-    actual_tiles: int
-    skipped_empty: int = 0
-    missing: list[str] = field(default_factory=list)
-    unexpected: list[str] = field(default_factory=list)
-    corrupt: list[dict[str, str]] = field(default_factory=list)
-    bounds_ok: bool = False
-    bounds_text: str = ""
-    nodata_pixels: int = 0
-    total_pixels: int = 0
-    nodata_fraction: float = 0.0
-    min_elevation: float | None = None
-    max_elevation: float | None = None
-    source_max_error: float | None = None
-    qet1_max_error: float | None = None
-    qet1_error_limit: float | None = None
-    tiles: list[TileVerifyResult] = field(default_factory=list)
-    issues: list[str] = field(default_factory=list)
-
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "ok": self.ok,
-            "dataset_dir": str(self.dataset_dir),
-            "zoom": self.zoom,
-            "format": self.format_name,
-            "expected_tiles": self.expected_tiles,
-            "actual_tiles": self.actual_tiles,
-            "skipped_empty": self.skipped_empty,
-            "missing": list(self.missing),
-            "unexpected": list(self.unexpected),
-            "corrupt": list(self.corrupt),
-            "bounds_ok": self.bounds_ok,
-            "bounds_text": self.bounds_text,
-            "nodata_pixels": self.nodata_pixels,
-            "total_pixels": self.total_pixels,
-            "nodata_fraction": self.nodata_fraction,
-            "min_elevation": self.min_elevation,
-            "max_elevation": self.max_elevation,
-            "source_max_error": self.source_max_error,
-            "qet1_max_error": self.qet1_max_error,
-            "qet1_error_limit": self.qet1_error_limit,
-            "tiles": [tile.to_dict() for tile in self.tiles],
-            "issues": list(self.issues),
-        }
 
 
 def check_bounds(report: VerifyReport, expected_bounds: Any, dataset_dir: Path) -> None:
@@ -105,49 +49,74 @@ def check_bounds(report: VerifyReport, expected_bounds: Any, dataset_dir: Path) 
         report.issues.append(f"bounds.txt does not match expected bounds: {report.bounds_text}")
 
 
-def _split_missing(
-    candidates: list[str],
+def keep_issue_record(report: VerifyReport, result: TileVerifyResult) -> None:
+    """Append an issue/skipped record when the capped detail budget allows it."""
+    if len(report.tiles) < defaults.VERIFY_MAX_TILE_RECORDS:
+        report.tiles.append(result)
+
+
+def _keep_ok_record(report: VerifyReport, result: TileVerifyResult, ok_seen: int) -> int:
+    if report.detail == defaults.VERIFY_DETAIL_FULL or (
+        report.detail == defaults.VERIFY_DETAIL_SAMPLE
+        and ok_seen < defaults.VERIFY_OK_SAMPLE_RECORDS
+    ):
+        report.tiles.append(result)
+    return ok_seen + 1
+
+
+def split_missing(
+    candidates: Iterable[tuple[int, int]],
+    total: int,
     zoom: int,
+    ext: str,
     dataset_dir: Path,
     sampler: TileSampler | None,
+    state: TileState | None,
+    reporter: VerifyProgress,
     report: VerifyReport,
 ) -> None:
-    """Separate expected all-NoData skipped tiles (state or source) from real gaps."""
-    state = load_dataset_state(dataset_dir)
-    remaining: list[str] = []
-    skipped = 0
-    for rel in candidates:
-        x, y = tile_coords(rel)
-        if x is None or y is None:
-            remaining.append(rel)
-            report.tiles.append(missing_result(rel, reason="malformed tile path"))
-            continue
+    """Stream missing candidates in row order, separating skipped-empty tiles from real gaps."""
+    if state is None and sampler is None:
+        state = load_dataset_state(dataset_dir)
+    if total > 0:
+        reporter.start(total, f"checking {total} missing tile candidate(s)")
+    for done, (x, y) in enumerate(candidates, start=1):
+        rel = f"{zoom}/{x}/{y}{ext}"
         is_empty = False
         if sampler is not None:
             try:
-                sample = sampler.read_tile(zoom, x, y)
-                is_empty = sample.is_empty
+                is_empty = sampler.read_tile(zoom, x, y).is_empty
             except (HeightPipeError, ValueError):
                 is_empty = False
         elif state is not None and state.is_empty(x, y):
             is_empty = True
         if is_empty:
-            skipped += 1
-            report.tiles.append(
-                missing_result(rel, STATUS_SKIPPED_EMPTY, "all-NoData tile skipped by design")
+            report.skipped_empty += 1
+            report.add_skipped_empty(x, y)
+            keep_issue_record(
+                report,
+                missing_result(rel, STATUS_SKIPPED_EMPTY, "all-NoData tile skipped by design"),
             )
         else:
-            remaining.append(rel)
-            report.tiles.append(missing_result(rel, reason="expected tile is missing"))
-    report.skipped_empty = skipped
-    report.missing = remaining
+            report.missing_total += 1
+            if len(report.missing) < defaults.VERIFY_MAX_REPORT_ITEMS:
+                report.missing.append(rel)
+            keep_issue_record(report, missing_result(rel, reason="expected tile is missing"))
+        reporter.tile(done, f"checked missing {done}/{total}")
+    report.missing.sort()
 
 
-def _aggregate(report: VerifyReport, result: TileVerifyResult) -> None:
-    """Fold one decoded tile result into the report-level totals."""
+def apply_tile_result(report: VerifyReport, result: TileVerifyResult, ok_seen: int) -> int:
+    """Fold one decoded tile result into report aggregates, capped lists and detail records."""
     if result.status != STATUS_OK:
-        report.corrupt.append({"path": result.rel, "reason": result.reason})
-        return
+        report.corrupt_total += 1
+        if len(report.corrupt) < defaults.VERIFY_MAX_REPORT_ITEMS:
+            report.corrupt.append({"path": result.rel, "reason": result.reason})
+        keep_issue_record(report, result)
+        return ok_seen
+    report.ok_tiles += 1
+    if result.x is not None and result.y is not None:
+        report.add_ok_tile(result.x, result.y)
     report.total_pixels += result.total_pixels
     report.nodata_pixels += result.nodata_pixels
     if result.min_elevation is not None:
@@ -168,48 +137,28 @@ def _aggregate(report: VerifyReport, result: TileVerifyResult) -> None:
             if report.qet1_max_error is None
             else max(report.qet1_max_error, result.qet1_grid_error)
         )
+    if result.source_max_error is not None:
+        report.source_max_error = (
+            result.source_max_error
+            if report.source_max_error is None
+            else max(report.source_max_error, result.source_max_error)
+        )
+    return _keep_ok_record(report, result, ok_seen)
 
 
-def check_tiles(
-    report: VerifyReport,
-    expected: dict[str, tuple[int, int]],
-    actual: dict[str, Path],
-    fmt: TileFormat,
-    settings: Settings,
-    sampler: TileSampler | None,
-    reporter: VerifyProgress,
-) -> None:
-    """Verify missing/corrupt/actual tiles, emitting throttled progress and logs."""
-    max_error = 0.0
-    decoded_any = False
-    candidates = sorted(set(expected) - set(actual))
-    if candidates:
-        logger.info("verify: checking %d missing tile(s)", len(candidates))
-    _split_missing(candidates, report.zoom, report.dataset_dir, sampler, report)
-    if report.missing:
-        report.issues.append(f"{len(report.missing)} expected tile(s) are missing")
-    to_check = sorted(rel for rel in actual if rel in expected)
-    reporter.start(len(to_check), f"decoding {len(to_check)} tile(s)")
-    for index, rel in enumerate(to_check, start=1):
-        reporter.check_cancelled()
-        logger.debug("verify: decoding tile %s (%d/%d)", rel, index, len(to_check))
-        result = inspect_tile(actual[rel], rel, fmt, settings, sampler)
-        report.tiles.append(result)
-        logger.debug("verify: tile %s -> %s", rel, result.status)
-        if result.status == STATUS_OK:
-            decoded_any = True
-            if result.source_max_error is not None:
-                max_error = max(max_error, result.source_max_error)
-        _aggregate(report, result)
-        reporter.tile(index, f"checked tile {index}/{len(to_check)} ({rel})")
-        if index == len(to_check) or index % max(1, len(to_check) // 10) == 0:
-            logger.info("verify: checked %d/%d tile(s)", index, len(to_check))
+def finalize_report(report: VerifyReport, *, sampler_used: bool) -> None:
+    """Compute fractions, totals-based issues and QET1 round-trip limits."""
     if report.total_pixels:
         report.nodata_fraction = report.nodata_pixels / report.total_pixels
-    if report.corrupt:
-        report.issues.append(f"{len(report.corrupt)} corrupt tile(s) failed decode")
-    if sampler is not None:
-        report.source_max_error = max_error if decoded_any else None
+    if report.unexpected_count:
+        report.issues.append(f"{report.unexpected_count} unexpected tile(s) found")
+    if report.missing_count:
+        report.issues.append(f"{report.missing_count} expected tile(s) are missing")
+    if report.corrupt_count:
+        report.issues.append(f"{report.corrupt_count} corrupt tile(s) failed decode")
+    if sampler_used:
+        decoded_any = report.ok_tiles > 0
+        report.source_max_error = report.source_max_error if decoded_any else None
         if report.format_name == "qet1":
             report.qet1_max_error = report.source_max_error
         limit = report.qet1_error_limit
@@ -222,6 +171,7 @@ def check_tiles(
                 f"QET1 source round-trip max error {report.source_max_error:.6f} m exceeds "
                 f"limit {limit:.4f} m"
             )
+    report.ok = not report.issues
 
 
 def log_summary(report: VerifyReport) -> None:
@@ -232,9 +182,9 @@ def log_summary(report: VerifyReport) -> None:
         "OK" if report.ok else "FAILED",
         report.expected_tiles,
         report.actual_tiles,
-        len(report.missing),
-        len(report.corrupt),
-        len(report.unexpected),
+        report.missing_count,
+        report.corrupt_count,
+        report.unexpected_count,
         report.skipped_empty,
         report.nodata_fraction * 100.0,
     )
@@ -244,3 +194,15 @@ def log_summary(report: VerifyReport) -> None:
         logger.info("verify: QET1 max error %.6f m", report.qet1_max_error)
     for issue in report.issues:
         logger.warning("verify: issue - %s", issue)
+
+
+__all__ = [
+    "TOLERANCE_MARGIN",
+    "VerifyReport",
+    "apply_tile_result",
+    "check_bounds",
+    "finalize_report",
+    "keep_issue_record",
+    "log_summary",
+    "split_missing",
+]

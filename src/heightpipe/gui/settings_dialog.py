@@ -51,6 +51,11 @@ VERIFY_SHORT = (
     "Full compares each tile with the source DEM (slowest); Fast skips that check; Skip "
     "verifies later on the Verify report page."
 )
+VERIFY_DETAIL_ITEMS = (
+    ("Issues only — aggregates + capped issue records (default)", "issues"),
+    ("Issues + OK tile sample — up to 100 OK records", "sample"),
+    ("Full record list — every decoded tile", "full"),
+)
 BASEMAP_HINT = (
     "Optional; toggle it and adjust the basemap opacity on the map pane. Tiles are fetched "
     "asynchronously and cached in the user config folder; cache headers are honoured and "
@@ -143,6 +148,17 @@ class SettingsDialog(QDialog):
         self.verify_hint = self._hint(VERIFY_SHORT)
         self.verify_hint.setToolTip(self.verify_combo.toolTip())
         form.addRow("", self.verify_hint)
+
+        self.verify_detail_combo = QComboBox()
+        for label, value in VERIFY_DETAIL_ITEMS:
+            self.verify_detail_combo.addItem(label, value)
+        detail_index = self.verify_detail_combo.findData(settings.verify_detail)
+        self.verify_detail_combo.setCurrentIndex(max(0, detail_index))
+        self.verify_detail_combo.setToolTip(
+            "Controls how much per-tile detail the verification report keeps. All modes compute "
+            "the same aggregate counts, NoData % and elevation range."
+        )
+        form.addRow("Verify report detail:", self.verify_detail_combo)
 
         self.workers_spin = QSpinBox()
         self.workers_spin.setRange(0, 256)
@@ -298,6 +314,9 @@ class SettingsDialog(QDialog):
             resampling=str(self.resampling_combo.currentData() or defaults.DEFAULT_RESAMPLING),
             workers=None if workers_value == 0 else workers_value,
             verify_mode=str(self.verify_combo.currentData() or defaults.DEFAULT_VERIFY_MODE),
+            verify_detail=str(
+                self.verify_detail_combo.currentData() or defaults.DEFAULT_VERIFY_DETAIL
+            ),
             basemap_enabled=bool(self.basemap_check.isChecked()),
             basemap_tile_url=self.tile_url_edit.text().strip(),
             basemap_attribution=self.attribution_edit.text().strip(),

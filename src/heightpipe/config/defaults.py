@@ -35,6 +35,18 @@ VERIFY_SKIP = "skip"
 ALLOWED_VERIFY_MODES = (VERIFY_FULL, VERIFY_FAST, VERIFY_SKIP)
 DEFAULT_VERIFY_MODE = VERIFY_FULL
 
+# Verify report detail: issues = aggregates + capped issue records only (default),
+# sample = issues + a capped deterministic sample of OK tile records, full = every record.
+VERIFY_DETAIL_ISSUES = "issues"
+VERIFY_DETAIL_SAMPLE = "sample"
+VERIFY_DETAIL_FULL = "full"
+ALLOWED_VERIFY_DETAILS = (VERIFY_DETAIL_ISSUES, VERIFY_DETAIL_SAMPLE, VERIFY_DETAIL_FULL)
+DEFAULT_VERIFY_DETAIL = VERIFY_DETAIL_ISSUES
+VERIFY_MAX_REPORT_ITEMS = 50
+VERIFY_MAX_TILE_RECORDS = 200
+VERIFY_OK_SAMPLE_RECORDS = 100
+VERIFY_PARALLEL_MIN_TILES = 32
+
 # Optional online basemap layer in the GUI map views (falls back to a plain grid offline).
 DEFAULT_BASEMAP_ENABLED = True
 DEFAULT_BASEMAP_OPACITY = 0.65

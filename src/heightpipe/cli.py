@@ -99,6 +99,12 @@ def build_parser() -> argparse.ArgumentParser:
         "(no automatic verification; verify later with the verify command)",
     )
     run_parser.add_argument("--no-verify", action="store_true", help="alias for --verify-mode skip")
+    run_parser.add_argument(
+        "--verify-detail",
+        choices=["issues", "sample", "full"],
+        help="verify report detail: issues (default aggregates + issues only), sample "
+        "(issues + a capped sample of OK tiles) or full (all per-tile records)",
+    )
     add_lidar_arguments(run_parser)
     run_parser.add_argument("--dry-run", action="store_true", help="plan only; write no tiles")
     run_parser.add_argument(
@@ -113,6 +119,12 @@ def build_parser() -> argparse.ArgumentParser:
     verify_parser.add_argument("--zoom", type=int, help="zoom folder (default: auto-detect)")
     verify_parser.add_argument("--scale", type=int, help="QET1 quantization scale (default 4)")
     verify_parser.add_argument("--source", help="warped source VRT for round-trip error check")
+    verify_parser.add_argument(
+        "--detail",
+        choices=["issues", "sample", "full"],
+        help="report detail: issues (default: aggregates + issue records only), sample "
+        "(issues + a capped sample of OK tiles) or full (every per-tile record)",
+    )
     verify_parser.add_argument("--json", action="store_true", help="print JSON output")
     verify_parser.set_defaults(func=cmd_verify)
 
