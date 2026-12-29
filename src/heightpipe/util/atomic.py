@@ -8,8 +8,14 @@ import tempfile
 from pathlib import Path
 
 
-def atomic_write_bytes(path: Path | str, data: bytes | bytearray | memoryview) -> Path:
-    """Write bytes to path atomically; parent directories are created as needed."""
+def atomic_write_bytes(
+    path: Path | str, data: bytes | bytearray | memoryview, *, durable: bool = True
+) -> Path:
+    """Write bytes to path atomically; parent directories are created as needed.
+
+    durable=False skips the per-file fsync for regenerable files (tiles): the temp file is
+    still flushed and atomically replaced, but a power loss may lose the newest tile.
+    """
     target = Path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
     tmp_path: Path | None = None
@@ -26,7 +32,8 @@ def atomic_write_bytes(path: Path | str, data: bytes | bytearray | memoryview) -
             tmp_path = Path(handle.name)
             handle.write(bytes(data))
             handle.flush()
-            os.fsync(handle.fileno())
+            if durable:
+                os.fsync(handle.fileno())
         os.replace(tmp_path, target)
         tmp_path = None
     finally:
@@ -37,8 +44,14 @@ def atomic_write_bytes(path: Path | str, data: bytes | bytearray | memoryview) -
 
 
 def atomic_write_text(
-    path: Path | str, text: str, encoding: str = "utf-8", newline: str | None = None
+    path: Path | str,
+    text: str,
+    encoding: str = "utf-8",
+    newline: str | None = None,
+    *,
+    durable: bool = True,
 ) -> Path:
     """Write text to path atomically (UTF-8 by default)."""
+    target = Path(path)
     target_data = text if newline is None else text.replace("\r\n", "\n").replace("\n", newline)
-    return atomic_write_bytes(path, target_data.encode(encoding))
+    return atomic_write_bytes(target, target_data.encode(encoding), durable=durable)

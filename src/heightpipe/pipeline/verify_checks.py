@@ -22,7 +22,7 @@ from heightpipe.pipeline.verify_tiles import (
     tile_coords,
 )
 from heightpipe.tiling.sampler import TileSampler
-from heightpipe.tiling.state import load_state, state_path
+from heightpipe.tiling.state import load_dataset_state
 
 TOLERANCE_MARGIN = 0.001
 logger = logging.getLogger(__name__)
@@ -113,8 +113,7 @@ def _split_missing(
     report: VerifyReport,
 ) -> None:
     """Separate expected all-NoData skipped tiles (state or source) from real gaps."""
-    state = load_state(state_path(dataset_dir))
-    known_empty = set(state.empty_tiles) if state is not None else set()
+    state = load_dataset_state(dataset_dir)
     remaining: list[str] = []
     skipped = 0
     for rel in candidates:
@@ -130,7 +129,7 @@ def _split_missing(
                 is_empty = sample.is_empty
             except (HeightPipeError, ValueError):
                 is_empty = False
-        elif f"{x}/{y}" in known_empty:
+        elif state is not None and state.is_empty(x, y):
             is_empty = True
         if is_empty:
             skipped += 1

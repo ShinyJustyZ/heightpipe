@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import math
+import shutil
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from heightpipe.config import defaults
 from heightpipe.core.models import Bounds
 from heightpipe.geo.zoom import resolution_at_zoom, tile_span
 from heightpipe.tiling.plan import TilePlan, plan_tiles
+from heightpipe.util.humanize import format_bytes
 
 DEFAULT_ESTIMATE_BYTES = 20000
 
@@ -77,3 +80,98 @@ def estimate_plan(
         format_name=format_name,
         estimated_bytes=plan.tile_count * max(0, per_tile),
     )
+
+
+def free_bytes_for(path: Path | str) -> int | None:
+    """Free bytes on the volume that will hold path (walks up to an existing ancestor)."""
+    probe = Path(path).resolve()
+    while not probe.exists():
+        parent = probe.parent
+        if parent == probe:
+            return None
+        probe = parent
+    try:
+        return int(shutil.disk_usage(probe).free)
+    except OSError:
+        return None
+
+
+@dataclass(frozen=True)
+class PreflightReport:
+    """Tile-count and output-disk preflight estimate for one plan."""
+
+    estimate: PlanEstimate
+    free_bytes: int | None
+    required_bytes: int
+    tile_limit: int
+    exceeds_tile_threshold: bool
+    exceeds_disk: bool
+
+    @property
+    def needs_force(self) -> bool:
+        return self.exceeds_tile_threshold or self.exceeds_disk
+
+    def reasons(self) -> list[str]:
+        items: list[str] = []
+        if self.exceeds_tile_threshold:
+            items.append(
+                f"{self.estimate.tile_count:,} tiles is above the configured preflight "
+                f"limit of {self.tile_limit:,}"
+            )
+        if self.exceeds_disk:
+            items.append(
+                f"estimated output {format_bytes(self.required_bytes)} exceeds free space "
+                f"{format_bytes(self.free_bytes or 0)} on the output volume"
+            )
+        return items
+
+    def summary_text(self) -> str:
+        free_text = format_bytes(self.free_bytes) if self.free_bytes is not None else "unavailable"
+        return (
+            f"preflight estimate: {self.estimate.tile_count:,} tiles at zoom "
+            f"{self.estimate.zoom} ({self.estimate.format_name.upper()}), about "
+            f"{format_bytes(self.estimate.estimated_bytes)}; free space on output volume: "
+            f"{free_text}"
+        )
+
+    def refusal_message(self) -> str:
+        details = "; ".join(self.reasons()) or "plan exceeds the preflight guard"
+        return (
+            f"preflight guard: {details} — pass --force to continue or choose a lower zoom / "
+            "another output folder"
+        )
+
+
+def check_plan_preflight(
+    out_root: Path | str,
+    bounds: Bounds,
+    zoom: int,
+    format_name: str = "png",
+    *,
+    bytes_per_tile: int | None = None,
+    tile_limit: int | None = None,
+) -> PreflightReport:
+    """Estimate plan size and compare it with the tile threshold and free output disk space."""
+    estimate = estimate_plan(bounds, zoom, format_name, bytes_per_tile=bytes_per_tile)
+    limit = int(defaults.PREFLIGHT_MAX_TILES if tile_limit is None else tile_limit)
+    required = int(estimate.estimated_bytes * float(defaults.PREFLIGHT_DISK_HEADROOM))
+    free = free_bytes_for(out_root)
+    exceeds_disk = free is not None and free < required
+    return PreflightReport(
+        estimate=estimate,
+        free_bytes=free,
+        required_bytes=required,
+        tile_limit=limit,
+        exceeds_tile_threshold=estimate.tile_count > limit,
+        exceeds_disk=exceeds_disk,
+    )
+
+
+__all__ = [
+    "PlanEstimate",
+    "PreflightReport",
+    "build_tile_plan",
+    "check_plan_preflight",
+    "estimate_plan",
+    "free_bytes_for",
+]

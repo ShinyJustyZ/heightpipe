@@ -600,3 +600,37 @@ def test_task_controller_watchdog_delivers_error_once_when_thread_ends(qapp, mon
     controller._on_finished(outcome)  # noqa: SLF001
     qapp.processEvents()
     assert len(outcomes) == 1
+
+
+def test_run_page_preflight_confirmation_no_aborts_start(qapp, tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from PySide6.QtWidgets import QMessageBox
+
+    import heightpipe.gui.pages.run_page as run_page_mod
+    from heightpipe.core.models import Bounds
+    from heightpipe.gui.pages.run_page import RunPage
+
+    state = WizardState(settings=Settings(basemap_enabled=False))
+    state.source_dir = tmp_path / "src"
+    state.output_root = tmp_path / "out"
+    state.name = "Demo"
+    state.zoom = 14
+    state.prepared = SimpleNamespace(bounds=Bounds(11.0, 57.0, 11.2, 57.1), zoom=14)
+    page = RunPage(state)
+    report = SimpleNamespace(
+        needs_force=True,
+        summary_text=lambda: "preflight estimate: huge",
+        reasons=lambda: ["too many tiles"],
+    )
+    monkeypatch.setattr(run_page_mod, "check_plan_preflight", lambda *args, **kwargs: report)
+    asked = []
+    monkeypatch.setattr(
+        QMessageBox,
+        "question",
+        lambda *args, **kwargs: (asked.append(True), QMessageBox.StandardButton.No)[1],
+    )
+    page._start(resume=False)  # noqa: SLF001
+    assert asked == [True]
+    assert not page.controller.is_running
+    page.close()

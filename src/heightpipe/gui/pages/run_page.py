@@ -39,7 +39,7 @@ from heightpipe.gui.workers import (
     run_task,
     stage_label,
 )
-from heightpipe.pipeline.planning import estimate_plan
+from heightpipe.pipeline.planning import check_plan_preflight, estimate_plan
 from heightpipe.pipeline.preview_stage import build_preview_model
 from heightpipe.pipeline.source_footprint import compute_source_footprints
 from heightpipe.util.humanize import format_bytes, format_duration
@@ -355,6 +355,30 @@ class RunPage(WizardPage):
         use_prepared = (
             prepared if prepared is not None and self.state.zoom in (None, prepared.zoom) else None
         )
+        if prepared is not None:
+            plan_zoom = self.state.zoom if self.state.zoom is not None else prepared.zoom
+            try:
+                preflight = check_plan_preflight(
+                    self.state.output_root,
+                    prepared.bounds,
+                    int(plan_zoom),
+                    self.state.active_format(),
+                )
+            except (HeightPipeError, ValueError):
+                preflight = None
+            if preflight is not None and preflight.needs_force:
+                answer = QMessageBox.question(
+                    self,
+                    "Large tile plan — continue?",
+                    f"{preflight.summary_text()}\n\n"
+                    + "\n".join(f"• {reason}" for reason in preflight.reasons())
+                    + "\n\nThis may take a long time or fill the output volume. Continue anyway?",
+                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                    QMessageBox.StandardButton.No,
+                )
+                if answer != QMessageBox.StandardButton.Yes:
+                    return
+                request = replace(request, force=True)
         if use_prepared is None:
             self._log_gui("Zoom changed since prepare — the DEM will be prepared again.")
         self.progress_bar.setValue(0)

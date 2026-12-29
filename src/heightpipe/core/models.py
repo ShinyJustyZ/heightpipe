@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
@@ -101,13 +102,11 @@ class TileRange:
         """Total number of tiles covered by this range."""
         return self.columns * self.rows
 
-    def iter_xy(self) -> list[tuple[int, int]]:
-        """Return all (x, y) tile indices, row-major."""
-        return [
-            (x, y)
-            for y in range(self.min_y, self.max_y + 1)
-            for x in range(self.min_x, self.max_x + 1)
-        ]
+    def iter_xy(self) -> Iterator[tuple[int, int]]:
+        """Yield all (x, y) tile indices lazily, row-major."""
+        for y in range(self.min_y, self.max_y + 1):
+            for x in range(self.min_x, self.max_x + 1):
+                yield x, y
 
 
 @dataclass(frozen=True)

@@ -305,3 +305,18 @@ def test_large_prepare_summary_is_lightweight(tmp_path):
     assert len(summary["warnings"]) == 20 and summary["warnings_total"] == 50
     assert summary["summary_truncated"] is True
     assert len(result.to_dict()["files"]) == 3200
+
+
+def test_run_request_force_flag_roundtrips(tmp_path):
+    request = RunRequest(
+        source_dir=tmp_path / "src",
+        out_root=tmp_path / "out",
+        work_dir=None,
+        name="demo",
+        settings=Settings(),
+        force=True,
+    )
+    payload = request.to_payload()
+    assert payload["force"] is True
+    assert RunRequest.from_payload(payload) == request
+    assert RunRequest.from_payload({**payload, "force": False}).force is False

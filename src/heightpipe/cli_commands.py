@@ -14,7 +14,7 @@ from heightpipe.cli_support import (
     lidar_options_from_args,
     settings_for_args,
 )
-from heightpipe.core.errors import HeightPipeError
+from heightpipe.core.errors import HeightPipeError, TilingError
 
 EXIT_OK = 0
 EXIT_ERROR = 1
@@ -140,6 +140,7 @@ def cmd_tile(args: argparse.Namespace) -> int:
     from heightpipe.core.logging_setup import configure_logging
     from heightpipe.core.paths import dataset_dir, dataset_json_path, validate_dataset_name
     from heightpipe.pipeline.bounds_out import write_bounds
+    from heightpipe.pipeline.planning import check_plan_preflight
     from heightpipe.tiling.plan import plan_tiles
     from heightpipe.tiling.runner import TileJob, run_tiling
     from heightpipe.util.jsonio import read_json
@@ -159,6 +160,27 @@ def cmd_tile(args: argparse.Namespace) -> int:
     zoom = int(args.zoom) if args.zoom is not None else int(data.get("zoom", 0))
     bounds = bounds_from_dataset(data)
     plan = plan_tiles(bounds, zoom)
+    preflight = check_plan_preflight(args.out, bounds, zoom, settings.output_format)
+    if args.dry_run:
+        if args.json:
+            _print_json(
+                {
+                    "dry_run": True,
+                    "estimate": preflight.estimate.to_dict(),
+                    "free_bytes": preflight.free_bytes,
+                    "required_bytes": preflight.required_bytes,
+                    "needs_force": preflight.needs_force,
+                    "reasons": preflight.reasons(),
+                    "summary": preflight.summary_text(),
+                }
+            )
+        else:
+            print(preflight.summary_text())
+            for reason in preflight.reasons():
+                print(f"preflight guard would refuse without --force: {reason}")
+        return EXIT_OK
+    if preflight.needs_force and not args.force:
+        raise TilingError(preflight.refusal_message())
     out_dataset = dataset_dir(args.out, name)
     job = TileJob(
         dataset_dir=out_dataset,
@@ -168,6 +190,7 @@ def cmd_tile(args: argparse.Namespace) -> int:
         settings=settings,
         resume=bool(args.resume),
         workers=settings.workers,
+        work_dir=work,
     )
     result = run_tiling(job)
     bounds_file = write_bounds(out_dataset, bounds) if result.ok else None
@@ -211,6 +234,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         lidar_options=lidar_options_from_args(args),
         resume=bool(args.resume),
         dry_run=bool(args.dry_run),
+        force=bool(getattr(args, "force", False)),
     )
     if args.json:
         _print_json(result.to_dict())

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -11,7 +12,7 @@ from heightpipe.core.models import OutputFormat
 from heightpipe.core.paths import tile_path, zoom_dir
 from heightpipe.geo.zoom import resolution_at_zoom, tile_span
 from heightpipe.tiling.plan import TilePlan
-from heightpipe.tiling.state import TileState, load_state, state_path
+from heightpipe.tiling.state import TileState, load_dataset_state
 
 STATUS_READY = "ready"
 STATUS_EMPTY = "empty"
@@ -130,7 +131,7 @@ def _state_for(
     state: TileState | None, dataset_dir: Path, zoom: int, format_name: str
 ) -> TileState | None:
     if state is None:
-        state = load_state(state_path(dataset_dir))
+        state = load_dataset_state(dataset_dir)
     if state is None:
         return None
     if state.zoom != zoom or state.format != format_name:
@@ -169,7 +170,7 @@ def _entry_for(
     dataset_dir: Path,
     plan: TilePlan,
     ext: str,
-    empty: set[str],
+    state: TileState | None,
     failures: dict[tuple[int, int], dict[str, Any]],
     x: int,
     y: int,
@@ -194,9 +195,26 @@ def _entry_for(
             min_elevation=float(low) if low is not None else None,
             max_elevation=float(high) if high is not None else None,
         )
-    if f"{x}/{y}" in empty:
+    if state is not None and state.is_empty(x, y):
         return TileMapEntry(x=x, y=y, status=STATUS_EMPTY, reason="all pixels are NoData")
     return TileMapEntry(x=x, y=y, status=STATUS_MISSING, path=path, reason="tile not on disk")
+
+
+def _is_expected_tile(dataset_dir: Path, plan: TilePlan, ext: str, file: Path) -> bool:
+    """Cheap arithmetic membership test (no full-plan expected-path set)."""
+    try:
+        rel = file.relative_to(dataset_dir)
+    except ValueError:
+        return False
+    if len(rel.parts) != 3 or rel.parts[0] != str(plan.zoom) or rel.suffix.lower() != ext:
+        return False
+    try:
+        x = int(rel.parts[1])
+        y = int(file.stem)
+    except ValueError:
+        return False
+    tr = plan.tile_range
+    return tr.min_x <= x <= tr.max_x and tr.min_y <= y <= tr.max_y
 
 
 def build_preview_model(
@@ -211,9 +229,10 @@ def build_preview_model(
     fmt_name = str(format_name).lower().lstrip(".")
     ext = format_extension(fmt_name)
     effective_state = _state_for(state, ds, plan.zoom, fmt_name)
-    empty = set(effective_state.empty_tiles) if effective_state is not None else set()
     failures = _failure_map(effective_state)
-    entries = tuple(_entry_for(ds, plan, ext, empty, failures, x, y) for x, y in plan.iter_tiles())
+    entries = tuple(
+        _entry_for(ds, plan, ext, effective_state, failures, x, y) for x, y in plan.iter_tiles()
+    )
     counts = {
         STATUS_READY: 0,
         STATUS_EMPTY: 0,
@@ -223,12 +242,11 @@ def build_preview_model(
     }
     for entry in entries:
         counts[entry.status] = counts.get(entry.status, 0) + 1
-    expected_rels = {f"{plan.zoom}/{x}/{y}{ext}" for x, y in plan.iter_tiles()}
     root = zoom_dir(ds, plan.zoom)
     unexpected = 0
     if root.is_dir():
         for file in root.rglob(f"*{ext}"):
-            if file.is_file() and file.relative_to(ds).as_posix() not in expected_rels:
+            if file.is_file() and not _is_expected_tile(ds, plan, ext, file):
                 unexpected += 1
     center_lat = (plan.bounds.min_z + plan.bounds.max_z) / 2.0
     resolution = resolution_at_zoom(plan.zoom, center_lat)
@@ -275,12 +293,12 @@ class PlannedGridModel:
             )
         return None
 
-    def entries_by_status(self, *statuses: str) -> list[TileMapEntry]:
+    def entries_by_status(self, *statuses: str) -> Iterator[TileMapEntry]:
         if STATUS_MISSING in statuses:
-            return [
+            return (
                 TileMapEntry(x=x, y=y, status=STATUS_MISSING) for x, y in self.plan.iter_tiles()
-            ]
-        return []
+            )
+        return iter(())
 
 
 def build_planned_map_model(plan: TilePlan, format_name: str = "png") -> PlannedGridModel:

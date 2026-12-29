@@ -64,10 +64,8 @@ def write_tile(
     resume: bool,
 ) -> TileOutcome:
     """Process one sampled tile and return its outcome; never raises for tile errors."""
-    low_high = sample.valid_range()
-    low = low_high[0] if low_high else None
-    high = low_high[1] if low_high else None
-    if sample.is_empty:
+    empty, low, high = sample.scan()
+    if empty:
         return TileOutcome(x=x, y=y, status=STATUS_EMPTY, min_elevation=low, max_elevation=high)
     path = output_path(dataset_dir, zoom, x, y, fmt)
     if resume and path.is_file() and fmt.validate(path, settings):

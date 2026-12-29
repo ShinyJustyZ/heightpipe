@@ -66,4 +66,9 @@ DEFAULT_LIDAR_ENGINE = "laspy"
 # Rough per-tile size heuristics for the GUI size estimate before tiling.
 ESTIMATED_TILE_BYTES = {"png": 28000, "qet1": 9000}
 
+# Preflight guard: refuse/confirm huge plans or plans larger than free output disk space.
+PREFLIGHT_MAX_TILES = 250_000
+PREFLIGHT_DISK_HEADROOM = 1.1
+PREFLIGHT_MIN_FREE_BYTES = 50 * 1024 * 1024
+
 APP_NAME = "heightpipe"

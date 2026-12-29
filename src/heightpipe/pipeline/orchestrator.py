@@ -13,6 +13,7 @@ from heightpipe.core.events import CancelToken, ProgressCallback, emit_progress
 from heightpipe.core.paths import dataset_dir, validate_dataset_name
 from heightpipe.lidar.options import LidarOptions
 from heightpipe.pipeline.bounds_out import write_bounds
+from heightpipe.pipeline.planning import check_plan_preflight
 from heightpipe.pipeline.prepare_stage import PrepareResult, prepare_dataset
 from heightpipe.pipeline.verify_stage import VerifyReport, verify_dataset
 from heightpipe.tiling.plan import TilePlan, plan_tiles
@@ -94,6 +95,7 @@ def run_pipeline(
     lidar_options: LidarOptions | None = None,
     resume: bool = False,
     dry_run: bool = False,
+    force: bool = False,
     prepared: PrepareResult | None = None,
     progress: ProgressCallback | None = None,
     cancel_token: CancelToken | None = None,
@@ -132,7 +134,14 @@ def run_pipeline(
     prepared = prepared_result
     plan = plan_tiles(prepared.bounds, prepared.zoom)
     out_dataset = dataset_dir(out, dataset_name)
+    preflight = check_plan_preflight(out, prepared.bounds, prepared.zoom, settings.output_format)
     if dry_run:
+        messages = [f"dry run: would tile {plan.tile_count} tiles to {out_dataset}"]
+        messages.append(preflight.summary_text())
+        if preflight.needs_force:
+            messages.append(
+                "preflight guard would refuse without --force: " + "; ".join(preflight.reasons())
+            )
         emit_progress(progress, STAGE_NAME, 4, 4, "dry run")
         return RunResult(
             ok=True,
@@ -140,8 +149,10 @@ def run_pipeline(
             prepare=prepared,
             plan=plan,
             dataset_dir=out_dataset,
-            messages=[f"dry run: would tile {plan.tile_count} tiles to {out_dataset}"],
+            messages=messages,
         )
+    if preflight.needs_force and not force:
+        raise TilingError(preflight.refusal_message())
     if cancel_token is not None:
         cancel_token.raise_if_cancelled()
     ensure_output_root(out)
@@ -154,6 +165,7 @@ def run_pipeline(
         settings=settings,
         resume=resume,
         workers=settings.workers,
+        work_dir=prepared.work_dir,
     )
     tiling = run_tiling(job, progress=progress, cancel_token=cancel_token)
     result = RunResult(

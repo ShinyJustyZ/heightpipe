@@ -31,7 +31,7 @@ def test_preview_model_classifies_tiles_and_bounds_overlay(tmp_path):
     nodata = np.zeros((16, 16), dtype=bool)
     get_format("png").encode(elev, nodata, ds / "1" / "0" / "0.png", settings)
     state = fresh_state(1, "png", 4, 16, 4)
-    state.empty_tiles = ["0/1"]
+    state.add_empty(0, 1)
     state.failures = [
         {
             "x": 1,
@@ -50,6 +50,7 @@ def test_preview_model_classifies_tiles_and_bounds_overlay(tmp_path):
             "max_elevation": 2.0,
         },
     ]
+    state.tiles_failed = 2
     save_state(state_path(ds), state)
     get_format("png").encode(elev, nodata, ds / "1" / "9" / "9.png", settings)
     model = build_preview_model(ds, plan, "png")

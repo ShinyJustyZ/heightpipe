@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Any
 
@@ -46,8 +47,8 @@ class TilePlan:
     def mercator_bounds(self) -> tuple[float, float, float, float]:
         return bounds_to_mercator(self.bounds)
 
-    def iter_tiles(self) -> list[tuple[int, int]]:
-        """Return the tiles in row-major order."""
+    def iter_tiles(self) -> Iterator[tuple[int, int]]:
+        """Yield the tiles lazily in row-major order (no full list is materialised)."""
         return self.tile_range.iter_xy()
 
     def to_dict(self) -> dict[str, Any]:

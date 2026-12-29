@@ -62,6 +62,12 @@ def build_parser() -> argparse.ArgumentParser:
     tile_parser.add_argument("--zoom", type=int, help="zoom override (default: prepared zoom)")
     tile_parser.add_argument("--workers", type=int, help="worker process count")
     tile_parser.add_argument("--resume", action="store_true", help="skip valid existing tiles")
+    tile_parser.add_argument(
+        "--dry-run", action="store_true", help="print the tile-count/size/disk estimate only"
+    )
+    tile_parser.add_argument(
+        "--force", action="store_true", help="continue past the preflight tile/disk guard"
+    )
     tile_parser.add_argument("--json", action="store_true", help="print JSON output")
     tile_parser.set_defaults(func=cmd_tile)
 
@@ -95,6 +101,9 @@ def build_parser() -> argparse.ArgumentParser:
     run_parser.add_argument("--no-verify", action="store_true", help="alias for --verify-mode skip")
     add_lidar_arguments(run_parser)
     run_parser.add_argument("--dry-run", action="store_true", help="plan only; write no tiles")
+    run_parser.add_argument(
+        "--force", action="store_true", help="continue past the preflight tile/disk guard"
+    )
     run_parser.add_argument("--json", action="store_true", help="print JSON output")
     run_parser.set_defaults(func=cmd_run)
 

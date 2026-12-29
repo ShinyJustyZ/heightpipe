@@ -1,6 +1,7 @@
 """Tests for atomic writes, JSON IO helpers and humanized formatting."""
 
 import json
+import os
 
 import pytest
 
@@ -105,3 +106,13 @@ def test_format_eta():
     assert format_eta(100, 100, 10.0) == "0s"
     assert format_eta(10, 100, 1.0) == "9.0s"
     assert format_eta(1, 91, 1.0) == "1m 30s"
+
+
+def test_atomic_nondurable_write_skips_fsync(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(os, "fsync", lambda fd: calls.append(fd))
+    target = tmp_path / "tile.bin"
+    atomic_write_bytes(target, b"tile", durable=False)
+    assert calls == [] and target.read_bytes() == b"tile"
+    atomic_write_text(target, "durable text")
+    assert len(calls) == 1 and target.read_text(encoding="utf-8") == "durable text"

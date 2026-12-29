@@ -155,7 +155,7 @@ class Qet1Format:
             header = struct.pack("<I", int(nd.sum())) + mask_bytes
         header = struct.pack("<4sBBHH", MAGIC, VERSION, flags, resolution, scale) + header
         payload = zstd.ZstdCompressor(level=settings.zstd_level).compress(deltas.tobytes())
-        atomic_write_bytes(path, header + payload)
+        atomic_write_bytes(path, header + payload, durable=False)
 
     def decode(self, path: Path | str) -> tuple[np.ndarray, np.ndarray]:
         zstd = _get_zstd()

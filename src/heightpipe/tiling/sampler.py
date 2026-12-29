@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
@@ -29,19 +29,38 @@ class TileSample:
 
     elev: np.ndarray
     nodata: np.ndarray
+    _scan_cache: tuple[bool, float | None, float | None] | None = field(
+        default=None, init=False, repr=False, compare=False
+    )
+
+    def scan(self) -> tuple[bool, float | None, float | None]:
+        """Return (is_empty, min, max) from one masked scan, cached on the sample."""
+        cached = self._scan_cache
+        if cached is None:
+            mask = np.asarray(self.nodata, dtype=bool)
+            empty = bool(mask.all())
+            low = high = None
+            if not empty:
+                values = self.elev[~mask]
+                finite = np.isfinite(values)
+                if np.any(finite):
+                    valid = values[finite]
+                    low, high = float(valid.min()), float(valid.max())
+            cached = (empty, low, high)
+            object.__setattr__(self, "_scan_cache", cached)
+        return cached
 
     @property
     def is_empty(self) -> bool:
         """True when every pixel is NoData."""
-        return bool(np.all(self.nodata))
+        return self.scan()[0]
 
     def valid_range(self) -> tuple[float, float] | None:
         """Return (min, max) over valid finite pixels, or None when empty."""
-        valid = ~self.nodata & np.isfinite(self.elev)
-        if not np.any(valid):
+        _empty, low, high = self.scan()
+        if low is None or high is None:
             return None
-        values = self.elev[valid]
-        return float(values.min()), float(values.max())
+        return low, high
 
 
 class TileSampler:
@@ -80,12 +99,25 @@ class TileSampler:
             self._ds = None
             raise GeoError(f"warped source {self.source_path} has no band 1")
         self._nodata = self._band.GetNoDataValue()
+        self._nodata_is_finite = self._nodata is not None and not (
+            isinstance(self._nodata, float) and math.isnan(self._nodata)
+        )
         self._mask_band = self._band.GetMaskBand()
-        self._mask_all_valid = bool(self._mask_band.GetMaskFlags() & self._gdal.GMF_ALL_VALID)
+        mask_flags = int(self._mask_band.GetMaskFlags())
+        self._mask_all_valid = bool(mask_flags & self._gdal.GMF_ALL_VALID)
+        nodata_mask_flag = int(getattr(self._gdal, "GMF_NODATA", 0))
+        mask_is_pure_nodata = nodata_mask_flag and mask_flags == nodata_mask_flag
+        # Skip the redundant mask-band read when the finite NoData value already handles it.
+        self._read_mask = not self._mask_all_valid and not (
+            mask_is_pure_nodata and self._nodata_is_finite
+        )
         self._alg = getattr(self._gdal, _RESAMPLING[settings.resampling])
+        self._extent = self._raster_extent()
+        self._empty_sample: TileSample | None = None
 
     def close(self) -> None:
         """Release the GDAL dataset."""
+        self._empty_sample = None
         self._mask_band = None
         self._band = None
         self._ds = None
@@ -100,31 +132,46 @@ class TileSampler:
         ulx, xres, _, uly, _, yres = self._gt
         return ulx, uly + self._height * yres, ulx + self._width * xres, uly
 
+    def _empty_tile(self) -> TileSample:
+        if self._empty_sample is None:
+            res = self.resolution
+            self._empty_sample = TileSample(
+                elev=np.full((res, res), np.nan, dtype=np.float64),
+                nodata=np.ones((res, res), dtype=bool),
+            )
+        return self._empty_sample
+
+    def tile_in_extent(self, zoom: int, x: int, y: int) -> bool:
+        """Cheap extent test: False when tile (x, y) cannot overlap the warped raster."""
+        tx0, ty0, tx1, ty1 = tile_mercator_bounds(zoom, x, y)
+        rx0, ry0, rx1, ry1 = self._extent
+        return min(tx1, rx1) > max(tx0, rx0) and min(ty1, ry1) > max(ty0, ry0)
+
     def read_tile(self, zoom: int, x: int, y: int) -> TileSample:
         """Read tile (x, y) as a res x res float64 elevation array + NoData mask."""
         res = self.resolution
-        elev = np.full((res, res), np.nan, dtype=np.float64)
-        nodata = np.ones((res, res), dtype=bool)
         tx0, ty0, tx1, ty1 = tile_mercator_bounds(zoom, x, y)
-        rx0, ry0, rx1, ry1 = self._raster_extent()
+        rx0, ry0, rx1, ry1 = self._extent
         ix0, ix1 = max(tx0, rx0), min(tx1, rx1)
         iy0, iy1 = max(ty0, ry0), min(ty1, ry1)
         if ix1 <= ix0 or iy1 <= iy0:
-            return TileSample(elev=elev, nodata=nodata)
+            return self._empty_tile()
         ulx, xres, _, uly, _, yres = self._gt
         sx0 = max(0, int(math.floor((ix0 - ulx) / xres + 1e-9)))
         sx1 = min(self._width, int(math.ceil((ix1 - ulx) / xres - 1e-9)))
         sy0 = max(0, int(math.floor((iy1 - uly) / yres + 1e-9)))
         sy1 = min(self._height, int(math.ceil((iy0 - uly) / yres - 1e-9)))
         if sx1 <= sx0 or sy1 <= sy0:
-            return TileSample(elev=elev, nodata=nodata)
+            return self._empty_tile()
         pix = tile_span(zoom) / res
         c0 = max(0, min(res, int(math.floor((ix0 - tx0) / pix))))
         c1 = max(0, min(res, int(math.ceil((ix1 - tx0) / pix))))
         r0 = max(0, min(res, int(math.floor((ty1 - iy1) / pix))))
         r1 = max(0, min(res, int(math.ceil((ty1 - iy0) / pix))))
         if c1 <= c0 or r1 <= r0:
-            return TileSample(elev=elev, nodata=nodata)
+            return self._empty_tile()
+        elev = np.full((res, res), np.nan, dtype=np.float64)
+        nodata = np.ones((res, res), dtype=bool)
         dw, dh = c1 - c0, r1 - r0
         try:
             data = self._band.ReadAsArray(
@@ -143,11 +190,10 @@ class TileSampler:
             ) from exc
         data = np.asarray(data, dtype=np.float64)
         bad = ~np.isfinite(data)
-        if self._nodata is not None and not (
-            isinstance(self._nodata, float) and math.isnan(self._nodata)
-        ):
-            bad |= np.isclose(data, float(self._nodata))
-        if not self._mask_all_valid:
+        if self._nodata_is_finite:
+            # Exact equality, not isclose: valid near-zero heights must not become NoData.
+            bad |= data == float(self._nodata)
+        if self._read_mask:
             try:
                 m = self._mask_band.ReadAsArray(
                     sx0,

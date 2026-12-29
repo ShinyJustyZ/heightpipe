@@ -78,7 +78,8 @@ def test_verify_treats_state_recorded_empty_tiles_as_skipped(tmp_path):
     out, plan, fmt = _make_dataset(tmp_path, "png", settings)
     (out / "1" / "1" / "0.png").unlink()
     state = fresh_state(1, "png", 4, 16, 2)
-    state.empty_tiles = ["1/0"]
+    state.add_empty(1, 0)
+    state.tiles_skipped_empty = 1
     save_state(state_path(out), state)
     report = verify_dataset(out, plan, "png", settings)
     assert report.ok, report.issues

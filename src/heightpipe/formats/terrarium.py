@@ -60,7 +60,8 @@ class TerrariumFormat:
             rgb = np.zeros((*arr.shape, 4), dtype=np.uint8)
         buf = io.BytesIO()
         Image.fromarray(rgb, mode="RGBA").save(buf, format="PNG")
-        atomic_write_bytes(path, buf.getvalue())
+        # Tiles are regenerable: atomic replace without the expensive per-tile fsync.
+        atomic_write_bytes(path, buf.getvalue(), durable=False)
 
     def decode(self, path: Path | str) -> tuple[np.ndarray, np.ndarray]:
         try:

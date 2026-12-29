@@ -272,3 +272,66 @@ def test_cli_prepare_then_tile_resume_and_verify(make_geotiff, tmp_path, capsys)
     rc_v = cli.main(["verify", "--dataset", str(out / "Tiled")])
     assert rc_v == 0
     capsys.readouterr()
+
+
+def test_cli_run_dry_run_preflight_estimate_and_force_guard(
+    make_geotiff, tmp_path, monkeypatch, capsys
+):
+    from heightpipe.config import defaults
+
+    source = _make_source(make_geotiff, tmp_path)
+    out = tmp_path / "preflight_out"
+    rc = cli.main(
+        [
+            "run",
+            "--source",
+            str(source),
+            "--out",
+            str(out),
+            "--name",
+            "DryEstimate",
+            "--zoom",
+            "8",
+            "--workers",
+            "1",
+            "--dry-run",
+        ]
+    )
+    printed = capsys.readouterr().out
+    assert rc == 0
+    assert "dry run: would tile" in printed and "preflight estimate:" in printed
+
+    monkeypatch.setattr(defaults, "PREFLIGHT_MAX_TILES", 0)
+    args = [
+        "run",
+        "--source",
+        str(source),
+        "--out",
+        str(out),
+        "--name",
+        "Guarded",
+        "--zoom",
+        "8",
+        "--workers",
+        "1",
+        "--no-verify",
+    ]
+    assert cli.main(args) == cli.EXIT_ERROR
+    error_text = capsys.readouterr().err
+    assert "preflight guard" in error_text and "--force" in error_text
+    assert not (out / "Guarded").exists()
+    assert cli.main([*args, "--force"]) == 0
+    capsys.readouterr()
+    assert (out / "Guarded" / "bounds.txt").is_file()
+
+
+def test_cli_tile_dry_run_prints_estimate(make_geotiff, tmp_path, capsys):
+    source = _make_source(make_geotiff, tmp_path)
+    work = tmp_path / "tile_dry_work"
+    assert cli.main(["prepare", "--source", str(source), "--work", str(work), "--zoom", "8"]) == 0
+    capsys.readouterr()
+    out = tmp_path / "tile_dry_out"
+    rc = cli.main(["tile", "--work", str(work), "--out", str(out), "--name", "Dry", "--dry-run"])
+    printed = capsys.readouterr().out
+    assert rc == 0 and "preflight estimate:" in printed
+    assert not (out / "Dry").exists()

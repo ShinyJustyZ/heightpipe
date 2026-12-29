@@ -98,6 +98,7 @@ class RunRequest:
     lidar_options: LidarOptions | None = None
     resume: bool = False
     dry_run: bool = False
+    force: bool = False
 
     def resolved_work_dir(self) -> Path:
         if self.work_dir is not None:
@@ -134,6 +135,7 @@ class RunRequest:
             "lidar_options": self.lidar_options.to_dict() if self.lidar_options else None,
             "resume": self.resume,
             "dry_run": self.dry_run,
+            "force": self.force,
         }
 
     @classmethod
@@ -155,6 +157,7 @@ class RunRequest:
             lidar_options=LidarOptions.from_dict(dict(lidar)) if lidar else None,
             resume=bool(data.get("resume", False)),
             dry_run=bool(data.get("dry_run", False)),
+            force=bool(data.get("force", False)),
         )
 
 
@@ -329,6 +332,7 @@ def run_task(
             lidar_options=request.lidar_options,
             resume=request.resume,
             dry_run=request.dry_run,
+            force=request.force,
             prepared=prepared,
             progress=progress,
             cancel_token=cancel_token,

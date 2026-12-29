@@ -28,10 +28,11 @@ def test_tile_range_tile_count_and_iteration():
     assert tile_range.columns == 3
     assert tile_range.rows == 3
     assert tile_range.tile_count == 9
-    points = tile_range.iter_xy()
+    points = list(tile_range.iter_xy())
     assert len(points) == 9
     assert points[0] == (2, 5)
     assert points[-1] == (4, 7)
+    assert iter(tile_range.iter_xy()).__next__() == (2, 5)
 
 
 def test_tile_range_single_tile():

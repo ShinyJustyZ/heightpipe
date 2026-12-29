@@ -129,3 +129,44 @@ dataset folders contain one bounds `.txt` plus a numeric zoom folder with
   `x y z` → CSV → OGR VRT → `gdal.Grid` (`invdist:power=2.0:smoothing=0.0`,
   explicit width/height and source SRS), or `gdal.Translate(format="GTiff",
   resampleAlg="cubic", outputSRS=source_epsg)` for rasterised XYZ/ASC.
+
+### G. Tiling state, preflight guard and I/O notes
+
+- **State location:** `tiling_state.json` lives in the work directory
+  (`<out>/.heightpipe/<DatasetName>/tiling_state.json` by default, or the
+  explicit `--work` folder) — never inside the dataset output folder. The old
+  `<dataset>/.heightpipe/tiling_state.json` location is still read as a
+  compatibility fallback and migrated to the work directory on the next save.
+- **Compact state format:** `empty_tiles` (an unbounded list) is replaced by
+  `empty_rows`: `{ "<y>": [[x_start, x_end], ...] }` merged contiguous
+  x-ranges per tile row (legacy `empty_tiles` lists are migrated on load).
+  `failures` keeps at most the first 50 failure records; `failures_count` /
+  `tiles_failed` carries the full count. Full failure details go to the bounded
+  side log `tiling_failures.log` (capped at 512 KiB) beside the state file.
+  On resume a re-run tile replaces its record and stale failures that now
+  succeed are dropped. State is saved only when dirty and at most once per
+  second during a run (and in `finally`), without copying the whole lists first.
+- **Preflight guard:** before tiling, `pipeline/planning.check_plan_preflight`
+  estimates tile count and output size (`ESTIMATED_TILE_BYTES` per format) and
+  compares them with `PREFLIGHT_MAX_TILES` and free space on the output volume
+  (`PREFLIGHT_DISK_HEADROOM` = 1.1×). Above either threshold the CLI refuses
+  (`run` / `tile`) unless `--force` is passed; the GUI asks for confirmation;
+  `--dry-run` prints the same estimate without refusing.
+- **Durable writes:** `util/atomic.atomic_write_bytes(..., durable=True)` is the
+  default (temp file in the destination dir + flush + `fsync` + `os.replace`)
+  and is kept for `bounds.txt`, `dataset.json`, settings and state files.
+  Regenerable tile files (PNG/QET1) use `durable=False`: still atomic
+  temp-file + `os.replace`, but without the per-tile `fsync`; a hard power loss
+  may lose the newest tile, which resume can regenerate.
+- **Sampler cost at low zoom:** every tile read is one GDAL window read of the
+  warped source (`source_3857.vrt`) with the chosen resampling algorithm — at
+  low zoom (z0–z10) a single tile window covers a large part of the source
+  raster, so a handful of low-zoom tiles can each read a very large window
+  even though there are few tiles. Source-window reads always use the source
+  raster's own resolution (no on-disk overview pyramid yet); overviews /
+  dedicated low-zoom acceleration are Update 2+ candidates. Fully
+  out-of-extent tiles are bounds-checked against the warped raster extent
+  before allocating 256×256 arrays and skipped by the runner without state or
+  progress entries. `GDAL_NUM_THREADS` is `ALL_CPUS` with a 512 MB cache in the
+  main process; each tiling worker process scales down to
+  `GDAL_NUM_THREADS=1` and a 64 MB cache.
