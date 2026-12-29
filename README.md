@@ -256,6 +256,43 @@ rather than silently corrupted; for QET1 with large elevations, use a lower
 The detailed binary layouts, tile maths and format formulas are documented in
 [`docs/REFERENCE.md`](docs/REFERENCE.md).
 
+## Large datasets
+
+HeightPipe is tuned for production sources with thousands of files and
+hundreds of thousands of tiles, keeping memory and state bounded:
+
+- **Bounded work:** 3,200-file sources are inspected/prepared with per-file
+  progress and Cancel; the Files table shows the first 200 rows plus a summary
+  row. Tiling, verification and preview work lazily from tile arithmetic and
+  compact per-row x-ranges rather than per-tile lists in memory.
+- **Preflight guard:** `run` and `tile` estimate the tile count and output size
+  before rendering. Above 250,000 tiles (`PREFLIGHT_MAX_TILES`) or output larger
+  than 1.1× free disk space, the CLI refuses unless `--force` is passed and the
+  GUI asks for confirmation. `--dry-run` prints the same estimate and writes
+  nothing.
+- **Resume and prepare reuse:** `run --resume` / **Resume interrupted run**
+  keeps valid existing tiles and reuses the prepared DEM (`dataset.json` + VRTs)
+  whenever source files, prepare settings and zoom still match; otherwise it
+  prepares again. Per-file elevation statistics are cached in the work folder
+  (`elevation_stats.json`), so a repeated prepare does not rescan every raster.
+- **Durable writes:** tiles are written atomically (temp file + rename) without
+  a per-tile `fsync` because they can be regenerated; `bounds.txt`,
+  `dataset.json`, state files and settings remain durable. A hard-killed run may
+  leave `.hp_tmp_*.tmp` files next to tiles; resume ignores them.
+- **Verify detail and modes:** the automatic post-run mode is `full`, `fast` or
+  `skip` (`--verify-mode`). Independently, report detail `issues` (default:
+  aggregates plus capped issue lists), `sample` (adds a capped sample of OK
+  tiles) or `full` (all tile records) is set in Settings or with
+  `--verify-detail` / `verify --detail`. Large reports stay compact and the GUI
+  table is virtualized.
+- **LiDAR:** a LiDAR grid larger than the 512 MB accumulator budget fails with
+  an actionable error suggesting a coarser `--lidar-grid-step` or splitting the
+  file; tuning samples are reservoir-bounded to `max_points` (2M default).
+- **Practical limits:** state stays compact (under 1 MB for 100,000 empty
+  tiles), but output tiles are still individual small files: multi-million-tile
+  jobs create many files and take many minutes. Use `--dry-run` to budget disk
+  first; QET1 packs are about 3× smaller than PNG.
+
 ## Current limitations
 
 - Input support is currently GeoTIFF/IMG rasters and classified LAS/LAZ LiDAR.

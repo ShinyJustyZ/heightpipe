@@ -14,7 +14,7 @@ os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
 
 pytest.importorskip("PySide6")
 
-from PySide6.QtCore import QEvent, QPoint, QPointF, Qt  # noqa: E402
+from PySide6.QtCore import QEvent, QPoint, QPointF, Qt, QTimer  # noqa: E402
 from PySide6.QtGui import QMouseEvent, QWheelEvent  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
@@ -501,6 +501,47 @@ def test_inspect_page_large_outcome_is_capped_fast_and_fixed_width(qapp, tmp_pat
         assert page.files_table.columnWidth(2) == 210
         assert page.files_table.rowCount() < 1 + 3200
     finally:
+        page.close()
+
+
+def test_inspect_page_3200_rows_keeps_gui_heartbeat_under_250ms(qapp, tmp_path):
+    from heightpipe.gui.pages.inspect_page import InspectPage
+
+    inspection = _inspection_3200(tmp_path)
+    page = InspectPage(WizardState())
+    page.resize(900, 700)
+    page.show()
+    qapp.processEvents()
+    beat = {"last": time.perf_counter(), "gaps": []}
+    timer = QTimer(page)
+    timer.setInterval(5)
+
+    def tick() -> None:
+        now = time.perf_counter()
+        beat["gaps"].append(now - beat["last"])
+        beat["last"] = now
+
+    timer.timeout.connect(tick)
+    timer.start()
+    try:
+        for _ in range(5):
+            qapp.processEvents()
+            time.sleep(0.01)
+        page._on_outcome(  # noqa: SLF001
+            WorkerOutcome(
+                kind="inspect",
+                ok=True,
+                payload={"inspection": inspection, "summary": inspection.to_summary_dict()},
+            )
+        )
+        for _ in range(10):
+            qapp.processEvents()
+            time.sleep(0.005)
+        assert beat["gaps"], "heartbeat timer never fired"
+        assert max(beat["gaps"]) < 0.25, f"max GUI heartbeat gap {max(beat['gaps']):.3f}s"
+        assert page.files_table.rowCount() == 201
+    finally:
+        timer.stop()
         page.close()
 
 

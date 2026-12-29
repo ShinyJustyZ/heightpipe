@@ -12,7 +12,11 @@ For user-facing usage see the [README](../README.md).
    count, size and extent.
 2. **Fix metadata on working copies** when needed: assign an EPSG, set or
    override NoData, repair a vertical flip. Source files are never modified and
-   all rasters in one source folder must share the same CRS.
+   all rasters in one source folder must share the same CRS. Projection and
+   NoData overrides are written as tiny VRT wrappers (`gdal.Translate` with
+   `format="VRT"`, `outputSRS` / `noData`) instead of copying whole rasters;
+   only a real flip uses `gdal.Warp` into a compressed tiled GeoTIFF
+   (`TILED=YES`, `COMPRESS=DEFLATE`, `BIGTIFF=IF_SAFER`).
 3. **Build a VRT** across the source files:
    `gdal.BuildVRT(..., resolution="highest", resampleAlg="bilinear", VRTNodata=nd)`
    where `nd` is the manual NoData value if given, otherwise the first source's
@@ -20,7 +24,11 @@ For user-facing usage see the [README](../README.md).
 4. **Warp to Web Mercator:** `gdal.Warp(..., dstSRS="EPSG:3857")` as a VRT (or
    a GeoTIFF at the target resolution for repeated tile reads).
 5. **Elevation stats:** min = `floor(min)`, max = `ceil(max)` over source bands
-   (empty files are ignored). Foot inputs are multiplied by `0.3048`.
+   (empty files are ignored). Foot inputs are multiplied by `0.3048`. Existing
+   exact GDAL band statistics are reused when present; otherwise raw min/max
+   values are cached per source identity (resolved path + size + mtime + applied
+   fixes) in `<work>/elevation_stats.json`, so a repeated prepare does not
+   re-read every source. Progress and cancellation are checked per file.
 6. **Bounds:** taken from the warped raster's WGS84 extent (`EPSG:4326`):
    `minX, minZ` (lower-left), `maxX, maxZ` (upper-right).
 
@@ -170,3 +178,38 @@ dataset folders contain one bounds `.txt` plus a numeric zoom folder with
   progress entries. `GDAL_NUM_THREADS` is `ALL_CPUS` with a 512 MB cache in the
   main process; each tiling worker process scales down to
   `GDAL_NUM_THREADS=1` and a 64 MB cache.
+- **Verify report detail:** independent of verify mode (`full`/`fast`/`skip`),
+  `verify_detail` is `issues` (default: aggregate counters + capped issue lists,
+  no per-tile OK records), `sample` (first 100 OK records) or `full` (every
+  record). `VerifyReport.to_dict()` omits per-tile records unless
+  `include_tiles=True`; `summary_dict()` is aggregate-only and used by the GUI.
+
+### H. Prepare work directory, resume reuse and LiDAR notes
+
+- **Work directory:** `dem/` holds `org_source.vrt`, `source_3857.vrt`,
+  `fixed/` (tiny projection/NoData VRT wrappers or flipped GeoTIFFs) and
+  `lidar/` DEM rasters. `dataset.json` holds the full `PrepareResult` plus a
+  `resume_signature`: resolved source folder, SHA-1 fingerprint of source paths
+  + sizes + mtimes, EPSG/NoData/feet overrides, requested zoom and LiDAR
+  options. `elevation_stats.json` is the persistent raw min/max cache.
+- **Resume reuse:** `run --resume` loads `dataset.json` when the signature
+  matches the current request and `org_source.vrt` + `source_3857.vrt` exist;
+  then it skips prepare completely. Any changed source file, override, zoom or
+  LiDAR option — or a legacy `dataset.json` without `resume_signature` —
+  triggers a fresh prepare. Tiling resume is independent: it validates existing
+  tiles and state as described in section G.
+- **LiDAR memory guard:** the dense accumulator needs 8 bytes/cell for
+  `cell_stat=min` and 16 bytes/cell for `avg`. Before allocating, `width ×
+  height` is multiplied by that cost and compared with
+  `LIDAR_MAX_GRID_MEMORY_BYTES` (512 MiB); larger requests raise a `LidarError`
+  with the required coarser `--lidar-grid-step` and a suggestion to split the
+  file. `grid_from_accumulator` / nearest filling avoid extra full-size copies.
+- **LiDAR tuning sample:** `read_sample` streams chunks into a deterministic
+  reservoir keyed by fixed-seed random priorities, keeping at most
+  `max_points` points (default 2,000,000) in memory. `run_tuning` accepts an
+  already loaded sample, and the tuning stage passes its sample so the file is
+  read once per tuning run.
+- **External GeoTIFF summaries:** `describe_geotiff` and `read_geotiff_grid`
+  read metadata plus bounded windows of about 1 Mi (`_BLOCK_TARGET_PIXELS`)
+  pixels at a time for shape, valid count and value range; the whole grid is
+  never loaded just to summarize it.
