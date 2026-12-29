@@ -91,11 +91,15 @@ Write-Host "Creating $zipPath from the fresh staging build..."
 Compress-Archive -Path $stageApp -DestinationPath $zipPath -CompressionLevel Optimal
 
 $checker = Join-Path $root "scripts\check_release_artifact.py"
-& $py $checker $zipPath `
-    --version $version `
-    --username $env:USERNAME `
-    --forbid $env:USERPROFILE `
-    --forbid $root
+$checkArgs = @($checker, $zipPath, "--version", $version)
+if ($env:CI -eq "true") {
+    # Hosted runners are ephemeral and third-party wheels embed the runner profile.
+    $checkArgs += @("--username", "")
+    Write-Host "CI build: skipping builder-specific username/profile checks."
+} else {
+    $checkArgs += @("--username", $env:USERNAME, "--forbid", $env:USERPROFILE, "--forbid", $root)
+}
+& $py @checkArgs
 if ($LASTEXITCODE -ne 0) {
     Remove-Item -Path $zipPath -Force -ErrorAction SilentlyContinue
     throw "Release archive validation failed; the ZIP was removed."

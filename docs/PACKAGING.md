@@ -140,11 +140,13 @@ The script stages PyInstaller output in a clean directory, bundles the
 `heightpipe` package metadata (`--copy-metadata`) so the About dialog and
 basemap User-Agent report the installed version, and validates the resulting
 ZIP with `scripts/check_release_artifact.py`. Validation rejects stray run
-outputs/work directories, local builder paths, possible credentials, and a
-missing or mismatched package version; only then does the script copy
-`dist\HeightPipe\` and write `dist\HeightPipe-windows-x64.zip` plus
-`dist\SHA256SUMS.txt`. The similar-looking `packaging\entry_cli.py` is available
-if you also want a frozen headless CLI executable.
+outputs/work directories, possible credentials, and a missing or mismatched
+package version; local builds also reject the builder's username/profile paths
+(hosted CI runners are ephemeral and third-party wheels can embed the runner
+profile). Only after validation does the script copy `dist\HeightPipe\` and
+write `dist\HeightPipe-windows-x64.zip` plus `dist\SHA256SUMS.txt`. The
+similar-looking `packaging\entry_cli.py` is available if you also want a frozen
+headless CLI executable.
 
 The GitHub Actions workflow `.github/workflows/windows-release.yml` runs tests
 and lint, then the same clean build and archive validation on a Windows runner.
