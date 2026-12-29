@@ -13,6 +13,7 @@ import pytest  # noqa: E402
 
 pytest.importorskip("PySide6")
 
+from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from heightpipe.config import settings as settings_io  # noqa: E402
@@ -248,8 +249,8 @@ def test_png_only_wizard_pages_have_no_visible_qet1_relics(qapp, tmp_path, monke
         window.verify_page.refresh()
         qapp.processEvents()
         assert window.verify_page.table.isColumnHidden(3)
-        header = window.verify_page.table.horizontalHeaderItem(3)
-        assert header is not None and "QET1" not in header.text()
+        header = window.verify_page.table_model.headerData(3, Qt.Orientation.Horizontal)
+        assert header is not None and "QET1" not in header
     finally:
         window.close()
 
@@ -299,7 +300,7 @@ def test_verify_page_shows_qet1_precision_column_only_for_qet1_reports(qapp):
         )
         page._show_report(png_report)  # noqa: SLF001
         assert page.table.isColumnHidden(3)
-        assert "QET1" not in page.table.horizontalHeaderItem(3).text()
+        assert "QET1" not in page.table_model.headerData(3, Qt.Orientation.Horizontal)
         qet1_report = VerifyReport(
             ok=True,
             dataset_dir=Path("out/demo"),
@@ -310,7 +311,7 @@ def test_verify_page_shows_qet1_precision_column_only_for_qet1_reports(qapp):
         )
         page._show_report(qet1_report)  # noqa: SLF001
         assert not page.table.isColumnHidden(3)
-        assert "QET1" in page.table.horizontalHeaderItem(3).text()
+        assert "QET1" in page.table_model.headerData(3, Qt.Orientation.Horizontal)
     finally:
         page.close()
 

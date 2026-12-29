@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
 
 from heightpipe.core.errors import HeightPipeError
 from heightpipe.gui.formatting import dataset_has_tiles, run_result_stats, summarize_run_result
+from heightpipe.gui.map_model_loader import MapModelLoader
 from heightpipe.gui.pages.base import WizardPage
 from heightpipe.gui.state import WizardState
 from heightpipe.gui.widgets.map_view import MapView
@@ -40,7 +41,7 @@ from heightpipe.gui.workers import (
     stage_label,
 )
 from heightpipe.pipeline.planning import check_plan_preflight, estimate_plan
-from heightpipe.pipeline.preview_stage import build_preview_model
+from heightpipe.pipeline.preview_stage import DatasetPreviewModel
 from heightpipe.pipeline.source_footprint import compute_source_footprints
 from heightpipe.util.humanize import format_bytes, format_duration
 
@@ -55,6 +56,9 @@ class RunPage(WizardPage):
         self.controller = TaskController(self)
         self.controller.progress.connect(self._on_progress)
         self.controller.finished.connect(self._on_outcome)
+        self.map_loader = MapModelLoader(self)
+        self.map_loader.model_ready.connect(self._on_map_model)
+        self.map_loader.failed.connect(self._on_map_failed)
         self._started_at: float | None = None
         self._tile_started_at: float | None = None
         self._last_tile_done = 0
@@ -263,9 +267,10 @@ class RunPage(WizardPage):
             )
 
     def _sync_map(self) -> None:
-        """Show the completed run's tile map in the side pane (KI-25)."""
+        """Show the completed run's tile map in the side pane (built off the GUI thread, KI-25)."""
         last = self.state.last_run
         if last is None or getattr(last, "dry_run", False):
+            self.map_loader.cancel_clear()
             self.map_view.set_model(None)
             self._set_map_caption("Tile map appears here after the run finishes.")
             return
@@ -275,10 +280,22 @@ class RunPage(WizardPage):
                 if getattr(last, "tiling", None) is not None
                 else self.state.active_format()
             )
-            model = build_preview_model(last.dataset_dir, last.plan, fmt)
+            self.map_view.set_model(None)
+            self._set_map_caption("Building tile map…")
+            self.map_loader.request(last.dataset_dir, last.plan, fmt)
         except (HeightPipeError, OSError, ValueError) as exc:
             self.map_view.set_model(None)
             self._set_map_caption(f"Tile map unavailable: {exc}")
+
+    def _on_map_failed(self, message: str) -> None:
+        self.map_view.set_model(None)
+        self._set_map_caption(f"Tile map unavailable: {message}")
+
+    def _on_map_model(self, model: DatasetPreviewModel | None) -> None:
+        if model is None:
+            return
+        last = self.state.last_run
+        if last is None:
             return
         footprints = compute_source_footprints(self.state.inspection, fallback=last.plan.bounds)
         self.map_view.set_model(model, footprints=footprints)
@@ -545,6 +562,7 @@ class RunPage(WizardPage):
 
     def shutdown(self) -> None:
         self.timer.stop()
+        self.map_loader.shutdown()
         if self.controller.is_running:
             self.controller.cancel()
             self.controller.wait(10000)

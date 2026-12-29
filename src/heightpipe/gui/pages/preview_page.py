@@ -20,6 +20,7 @@ from heightpipe.gui.controllers.preview_controller import (
     format_preview_summary,
     format_tile_details,
 )
+from heightpipe.gui.map_model_loader import MapModelLoader
 from heightpipe.gui.pages.base import WizardPage
 from heightpipe.gui.state import WizardState
 from heightpipe.gui.widgets.elevation_legend import ElevationLegend
@@ -31,7 +32,6 @@ from heightpipe.pipeline.planning import build_tile_plan
 from heightpipe.pipeline.preview_stage import (
     STATUS_READY,
     DatasetPreviewModel,
-    build_preview_model,
 )
 from heightpipe.pipeline.source_footprint import (
     compute_source_footprints,
@@ -52,6 +52,9 @@ class PreviewPage(WizardPage):
         self._tile: TilePreview | None = None
         self._footprints: tuple = ()
         self._profile: Profile | None = None
+        self.map_loader = MapModelLoader(self)
+        self.map_loader.model_ready.connect(self._on_model_ready)
+        self.map_loader.failed.connect(self._on_model_failed)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(20, 10, 20, 10)
         layout.setSpacing(6)
@@ -133,7 +136,7 @@ class PreviewPage(WizardPage):
         layout.addStretch(1)
 
     # ------------------------------------------------------------------ state
-    def _resolve_model(self) -> DatasetPreviewModel | None:
+    def _resolve_job(self) -> tuple[object, object, str] | None:
         prepared = self.state.prepared
         if prepared is None:
             return None
@@ -151,7 +154,7 @@ class PreviewPage(WizardPage):
             dataset_dir = self.state.dataset_dir()
             plan = build_tile_plan(prepared.bounds, int(zoom))
             fmt = self.state.active_format()
-        return build_preview_model(dataset_dir, plan, fmt)
+        return dataset_dir, plan, fmt
 
     def refresh(self) -> None:
         self._model = None
@@ -164,14 +167,16 @@ class PreviewPage(WizardPage):
         self.entry_label.setText("")
         self.tile_details.setText("—")
         try:
-            model = self._resolve_model()
+            job = self._resolve_job()
         except (HeightPipeError, OSError, ValueError) as exc:
+            self.map_loader.cancel_clear()
             self.summary_label.setText(f"Preview is unavailable: {exc}")
             self.map_view.set_model(None)
             self._set_map_caption("")
             self._footprints = ()
             return
-        if model is None:
+        if job is None:
+            self.map_loader.cancel_clear()
             self.summary_label.setText(
                 "No prepared DEM yet — prepare the DEM on step 2 and run the pipeline first."
             )
@@ -179,15 +184,31 @@ class PreviewPage(WizardPage):
             self._set_map_caption("")
             self._footprints = ()
             return
+        dataset_dir, plan, fmt = job
+        self.summary_label.setText("Building tile map…")
+        self.map_view.set_model(None)
+        self._set_map_caption("Building tile map…")
+        self._footprints = ()
+        self.map_loader.request(dataset_dir, plan, fmt)
+
+    def _on_model_failed(self, message: str) -> None:
+        self._model = None
+        self.summary_label.setText(f"Preview is unavailable: {message}")
+        self.map_view.set_model(None)
+        self._set_map_caption("")
+        self._footprints = ()
+
+    def _on_model_ready(self, model: DatasetPreviewModel | None) -> None:
+        if model is None:
+            return
         self._model = model
         self._footprints = compute_source_footprints(
             self.state.inspection, fallback=model.plan.bounds
         )
         self.summary_label.setText(format_preview_summary(model))
         relayout(self)
-        entries = {(entry.x, entry.y) for entry in model.entries}
         selected = self.state.preview_tile
-        if selected not in entries:
+        if selected is None or not model.contains(selected[0], selected[1]):
             selected = default_preview_tile(model)
         self.map_view.set_model(model, selected, footprints=self._footprints)
         self._set_map_caption(
@@ -208,7 +229,7 @@ class PreviewPage(WizardPage):
         model = self._model
         if model is None:
             return
-        entry = next((item for item in model.entries if item.x == x and item.y == y), None)
+        entry = model.entry(x, y)
         if entry is None:
             return
         self.state.preview_tile = (x, y)
@@ -316,4 +337,4 @@ class PreviewPage(WizardPage):
         return None
 
     def shutdown(self) -> None:
-        return None
+        self.map_loader.shutdown()

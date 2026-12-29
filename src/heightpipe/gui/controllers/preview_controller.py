@@ -12,16 +12,29 @@ from heightpipe.preview.tiles import TilePreview
 from heightpipe.util.humanize import format_bytes
 
 
+def _first_status_entry(model: DatasetPreviewModel, status: str) -> TileMapEntry | None:
+    finder = getattr(model, "first_entry", None)
+    if finder is not None:
+        return finder(status)
+    entries = list(model.entries_by_status(status))
+    return entries[0] if entries else None
+
+
 def default_preview_tile(model: DatasetPreviewModel) -> tuple[int, int] | None:
     """Prefer the first ready tile for viewing; otherwise the first overflow or planned tile."""
-    ready = model.entries_by_status(STATUS_READY)
-    if ready:
-        return ready[0].x, ready[0].y
-    overflow = model.entries_by_status(STATUS_OVERFLOW)
-    if overflow:
-        return overflow[0].x, overflow[0].y
-    if model.entries:
-        return model.entries[0].x, model.entries[0].y
+    ready = _first_status_entry(model, STATUS_READY)
+    if ready is not None:
+        return ready.x, ready.y
+    overflow = _first_status_entry(model, STATUS_OVERFLOW)
+    if overflow is not None:
+        return overflow.x, overflow.y
+    if model.total_tiles:
+        if getattr(model, "plan", None) is not None:
+            tr = model.plan.tile_range
+            return tr.min_x, tr.min_y
+        entries = getattr(model, "entries", ())
+        if entries:
+            return entries[0].x, entries[0].y
     return None
 
 
@@ -40,16 +53,16 @@ def format_preview_summary(model: DatasetPreviewModel) -> str:
     ]
     if model.unexpected_count:
         lines.append(f"Unexpected extra tile files: {model.unexpected_count}")
-    overflow = model.entries_by_status(STATUS_OVERFLOW)
-    if overflow:
-        first = overflow[0]
+    overflow_count = int(counts.get("overflow", 0))
+    if overflow_count:
+        first = _first_status_entry(model, STATUS_OVERFLOW)
         span = (
             f" ({first.min_elevation:.2f}..{first.max_elevation:.2f} m)"
-            if first.elevation_range
+            if first is not None and first.elevation_range
             else ""
         )
         lines.append(
-            f"Overflow tiles are red on the map: {len(overflow)} rejected{span}; "
+            f"Overflow tiles are red on the map: {overflow_count} rejected{span}; "
             "click a red cell for its min/max elevation."
         )
     return "\n".join(lines)

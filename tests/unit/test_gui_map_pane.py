@@ -285,6 +285,10 @@ def test_run_page_shows_tile_map_after_completion(qapp, tmp_path):
             verify_mode="skip",
         )
         page.refresh()
+        deadline = time.perf_counter() + 5.0
+        while page.map_view._model is None and time.perf_counter() < deadline:  # noqa: SLF001
+            qapp.processEvents()
+            time.sleep(0.005)
         qapp.processEvents()
         assert page.map_view._model is not None  # noqa: SLF001
         assert page.map_caption().startswith("Run complete")

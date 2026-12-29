@@ -94,8 +94,8 @@ def test_verify_page_repeated_report_refresh_is_fast(qapp):
             qapp.processEvents()
             elapsed = time.perf_counter() - started
             assert elapsed < 3.0, f"verify table refresh took {elapsed:.2f}s"
-            assert page.table.rowCount() == 5500
-        assert page.table.item(0, 1).text() == "OK"
+            assert page.table_model.rowCount() == 5500
+        assert page.table_model.text_at(0, 1) == "OK"
         assert not page.controller.is_running
     finally:
         page.close()
@@ -128,19 +128,19 @@ def test_verify_page_sorting_and_ok_filter(qapp):
         qapp.processEvents()
         # Default sort is status ascending: OK tiles first, issues last.
         assert [row.status for row in page._displayed_rows] == ["ok", "corrupt", "missing"]
-        assert page.table.item(0, 1).text() == "OK"
+        assert page.table_model.text_at(0, 1) == "OK"
         # Clicking the Status header once toggles to descending (issues first).
         page._on_header_clicked(1)  # noqa: SLF001
         assert page._displayed_rows[0].status in ("corrupt", "missing")
         assert page._displayed_rows[-1].status == "ok"
-        assert page.table.item(page.table.rowCount() - 1, 1).text() == "OK"
+        assert page.table_model.text_at(page.table_model.rowCount() - 1, 1) == "OK"
         page._on_header_clicked(1)  # noqa: SLF001 - back to ascending
         assert page._displayed_rows[0].status == "ok"
         # Filtering to OK tiles only.
         page.filter_combo.setCurrentIndex(page.filter_combo.findData("ok"))
         qapp.processEvents()
-        assert page.table.rowCount() == 1
-        assert page.table.item(0, 0).text() == "16/1/0.png"
+        assert page.table_model.rowCount() == 1
+        assert page.table_model.text_at(0, 0) == "16/1/0.png"
         assert "Showing 1 of 3" in page.count_label.text()
         # Clicking another column header (Tile) switches the sort column.
         page.filter_combo.setCurrentIndex(page.filter_combo.findData("all"))

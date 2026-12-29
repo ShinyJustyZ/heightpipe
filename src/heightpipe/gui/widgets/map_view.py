@@ -11,6 +11,7 @@ from PySide6.QtWidgets import QWidget
 from heightpipe.config.defaults import DEFAULT_TILE_OPACITY
 from heightpipe.gui import basemap
 from heightpipe.gui.widgets.footprint_view import FOOTPRINT_COLORS, FootprintView
+from heightpipe.gui.widgets.map_buckets import build_bucket_cache
 from heightpipe.gui.widgets.map_canvas import MapCanvas
 from heightpipe.pipeline.preview_stage import (
     STATUS_EMPTY,
@@ -63,7 +64,8 @@ class MapView(MapCanvas):
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self._model: DatasetPreviewModel | PlannedGridModel | None = None
         self._selected: tuple[int, int] | None = None
-        self._by_tile: dict[tuple[int, int], object] = {}
+        self._bucket_cache = None
+        self._bucket_builds = 0
         self._footprints: tuple[SourceFootprint, ...] = ()
         self._planned = False
         self._tile_opacity = float(DEFAULT_TILE_OPACITY)
@@ -85,7 +87,9 @@ class MapView(MapCanvas):
         self._model = model
         self._selected = selected
         self._planned = bool(planned)
-        self._by_tile = {(entry.x, entry.y): entry for entry in model.entries} if model else {}
+        if model_changed or self._bucket_cache is None:
+            self._bucket_cache = build_bucket_cache(model)
+            self._bucket_builds += 1
         if model is None:
             self._fit_bounds = None
             self.update()
@@ -190,9 +194,7 @@ class MapView(MapCanvas):
         if cell is None:
             self.setToolTip("")
             return
-        entry = self._by_tile.get(cell)
-        if entry is None:
-            entry = self._model.entry(*cell)
+        entry = self._model.entry(*cell)
         if entry is None:
             self.setToolTip("")
             return
@@ -225,7 +227,7 @@ class MapView(MapCanvas):
         painter.drawRect(overlay)
         if self._selected is not None:
             sx, sy = self._selected
-            if model.entry(sx, sy) is not None:
+            if model.status_at(sx, sy) is not None:
                 selected_rect = self._tile_screen_rect(sx, sy)
                 painter.setBrush(Qt.BrushStyle.NoBrush)
                 painter.setPen(QPen(QColor("#0f172a"), 4))
@@ -270,7 +272,7 @@ class MapView(MapCanvas):
         plan = model.plan
         tr = plan.tile_range
         count = float(2**plan.zoom)
-        if self._planned and not self._by_tile:
+        if self._planned and self._bucket_cache is None and not model.entries:
             # Uniform planned grid: one rectangle regardless of the tile count (KI-21).
             wx0, wy0, wx1, wy1 = basemap.plan_cells_world_rect(
                 plan.zoom,
@@ -297,12 +299,12 @@ class MapView(MapCanvas):
             sy0 = (y / count - cy) * scale + half_h
             for col in range(col0, col1 + 1):
                 x = tr.min_x + col
-                entry = self._by_tile.get((x, y))
-                if entry is None:
+                status = model.status_at(x, y)
+                if status is None:
                     continue
                 sx0 = (x / count - cx) * scale + half_w
                 rect = QRectF(sx0, sy0, cell_px, cell_px)
-                painter.fillRect(rect, self._cell_color(entry.status))
+                painter.fillRect(rect, self._cell_color(status))
                 if draw_grid:
                     painter.setPen(_GRID_PEN)
                     painter.drawRect(rect)
@@ -317,34 +319,48 @@ class MapView(MapCanvas):
         row1: int,
         cell_px: float,
     ) -> None:
-        """Aggregate sub-pixel tiles into pixel-sized buckets (keeps huge maps smooth)."""
+        """Paint precomputed sub-pixel status buckets (no per-entry scan on repaint)."""
+        cache = self._bucket_cache
+        if cache is None:
+            return
         tr = model.plan.tile_range
-        step = max(1, int(math.ceil(1.0 / max(cell_px, 1e-9))))
-        buckets: dict[tuple[int, int], str] = {}
-        for (x, y), entry in self._by_tile.items():
-            col = x - tr.min_x
-            row = y - tr.min_y
-            if col < col0 or col > col1 or row < row0 or row > row1:
-                continue
-            key = (col // step, row // step)
-            previous = buckets.get(key)
-            if previous is None or _STATUS_PRIORITY.get(entry.status, 0) > _STATUS_PRIORITY.get(
-                previous, 0
-            ):
-                buckets[key] = entry.status
         count = float(2**model.plan.zoom)
-        for (bucket_col, bucket_row), status in buckets.items():
-            col = tr.min_x + bucket_col * step
-            row = tr.min_y + bucket_row * step
-            end_col = min(tr.min_x + col1, col + step - 1)
-            end_row = min(tr.min_y + row1, row + step - 1)
-            rect = self._world_rect_to_screen(
-                col / count,
-                row / count,
-                (end_col + 1) / count,
-                (end_row + 1) / count,
+        step = max(1, int(math.ceil(1.0 / max(cell_px, 1e-9))))
+        level = cache.level_for_step(step)
+        block = 1 << level
+        buckets = cache.bucket_map(level)
+        if cache.base_status is not None:
+            wx0, wy0, wx1, wy1 = basemap.plan_cells_world_rect(
+                model.plan.zoom,
+                tr.min_x + col0,
+                tr.min_y + row0,
+                tr.min_x + col1,
+                tr.min_y + row1,
             )
-            painter.fillRect(rect, self._cell_color(status))
+            painter.fillRect(
+                self._world_rect_to_screen(wx0, wy0, wx1, wy1),
+                self._cell_color(cache.base_status),
+            )
+        bucket_col0 = col0 // block
+        bucket_col1 = col1 // block
+        bucket_row0 = row0 // block
+        bucket_row1 = row1 // block
+        for bucket_row in range(bucket_row0, bucket_row1 + 1):
+            for bucket_col in range(bucket_col0, bucket_col1 + 1):
+                status = buckets.get((bucket_col, bucket_row))
+                if status is None:
+                    continue
+                col = tr.min_x + bucket_col * block
+                row = tr.min_y + bucket_row * block
+                end_col = min(tr.min_x + col1, col + block - 1)
+                end_row = min(tr.min_y + row1, row + block - 1)
+                rect = self._world_rect_to_screen(
+                    col / count,
+                    row / count,
+                    (end_col + 1) / count,
+                    (end_row + 1) / count,
+                )
+                painter.fillRect(rect, self._cell_color(status))
 
     def _paint_grid_lines(
         self,

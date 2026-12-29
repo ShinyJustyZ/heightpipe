@@ -7,6 +7,7 @@ from pathlib import Path
 from PySide6.QtCore import Qt, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
+    QAbstractItemView,
     QApplication,
     QComboBox,
     QGroupBox,
@@ -17,8 +18,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QProgressBar,
     QPushButton,
-    QTableWidget,
-    QTableWidgetItem,
+    QTableView,
     QVBoxLayout,
     QWidget,
 )
@@ -41,6 +41,7 @@ from heightpipe.gui.state import WizardState
 from heightpipe.gui.widgets.map_view import MapView
 from heightpipe.gui.widgets.stat_chips import StatChips
 from heightpipe.gui.widgets.status_pill import StatusBanner, StatusPillDelegate
+from heightpipe.gui.widgets.verify_table_model import VerifyTableModel, status_text
 from heightpipe.gui.widgets.wrapping import relayout
 from heightpipe.gui.workers import TaskController, WorkerOutcome, format_progress, progress_percent
 from heightpipe.pipeline.verify_stage import VerifyReport
@@ -53,7 +54,7 @@ TABLE_COLUMN_WIDTHS = (170, 104, 136, 144, 86, 140, 220)
 
 
 def _status_text(status: str) -> str:
-    return "OK" if status == "ok" else status.replace("_", " ")
+    return status_text(status)
 
 
 class VerifyPage(WizardPage):
@@ -157,21 +158,12 @@ class VerifyPage(WizardPage):
         filter_row.addWidget(self.filter_combo)
         filter_row.addWidget(self.count_label, 1)
         browser_layout.addLayout(filter_row)
-        self.table = QTableWidget(0, 7)
-        self.table.setHorizontalHeaderLabels(
-            [
-                "Tile",
-                "Status",
-                "Source error (m)",
-                "QET1 grid error (m)",
-                "NoData %",
-                "Elevation range (m)",
-                "Details",
-            ]
-        )
-        self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
-        self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
-        self.table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
+        self.table = QTableView()
+        self.table_model = VerifyTableModel(self.table)
+        self.table.setModel(self.table_model)
+        self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.table.setShowGrid(False)
         self.table.verticalHeader().setVisible(False)
         self.table.verticalHeader().setDefaultSectionSize(30)
@@ -186,7 +178,7 @@ class VerifyPage(WizardPage):
         header.setSortIndicator(1, Qt.SortOrder.AscendingOrder)
         header.sectionClicked.connect(self._on_header_clicked)
         self.table.setMinimumHeight(240)
-        self.table.itemSelectionChanged.connect(self._on_row_selected)
+        self.table.selectionModel().selectionChanged.connect(self._on_row_selected)
         browser_layout.addWidget(self.table)
         sort_hint = QLabel(
             "Click a column header to sort (Status ascending lists OK tiles first; click again "
@@ -222,10 +214,8 @@ class VerifyPage(WizardPage):
         """Show the QET1 precision column only for QET1 output (PNG mode has no relic)."""
         fmt = report.format_name if report is not None else self.state.active_format()
         show = fmt == "qet1"
+        self.table_model.set_show_qet1(show)
         self.table.setColumnHidden(3, not show)
-        header_item = self.table.horizontalHeaderItem(3)
-        if header_item is not None:
-            header_item.setText("QET1 grid error (m)" if show else "Tile format precision (m)")
 
     def _current_job(self):
         return verify_inputs_from_state(self.state)
@@ -261,7 +251,7 @@ class VerifyPage(WizardPage):
                 )
             self.report_stats.clear()
             self.summary_label.setText(message)
-            self.table.setRowCount(0)
+            self.table_model.set_rows([])
             self.count_label.setText("No tile records yet.")
             self.row_detail_label.setText("")
             self.copied_label.setVisible(False)
@@ -276,16 +266,16 @@ class VerifyPage(WizardPage):
             return
         self._show_report(report)
 
-    def _show_map(self, report: VerifyReport) -> None:
+    def _show_map(self, report: VerifyReport, rows: list[TileBrowserRow]) -> None:
         job = self._current_job()
         plan = job.plan if job is not None else None
         if plan is None:
             self.map_view.set_model(None)
             self._set_map_caption("")
             return
-        model = build_verify_map_model(report, plan)
+        model = build_verify_map_model(report, plan, rows=rows)
         self.map_view.set_model(model, self.map_view.selected())
-        self._set_map_caption(verify_map_caption(report))
+        self._set_map_caption(verify_map_caption(report, rows=rows))
 
     def _show_report(self, report: VerifyReport) -> None:
         self._report = report
@@ -300,8 +290,9 @@ class VerifyPage(WizardPage):
                 self.status_label.set_banner(
                     "Verification failed — review the issues below.", "error"
                 )
-        self._show_map(report)
-        self._rows = build_browser_rows(report)
+        rows = build_browser_rows(report)
+        self._show_map(report, rows)
+        self._rows = rows
         issues = [row for row in self._rows if row.status not in ("ok", "skipped_empty")]
         preferred = "issues" if issues else "all"
         index = self.filter_combo.findData(preferred)
@@ -341,35 +332,7 @@ class VerifyPage(WizardPage):
         rows = sort_browser_rows(rows, self._sort_column, descending=self._sort_descending)
         self._displayed_rows = rows
         self.count_label.setText(f"Showing {len(rows)} of {len(self._rows)} tile records")
-        self.table.setUpdatesEnabled(False)
-        self.table.blockSignals(True)
-        try:
-            self.table.setRowCount(len(rows))
-            for row_index, row in enumerate(rows):
-                values = [
-                    row.rel,
-                    _status_text(row.status),
-                    f"{row.source_max_error:.4f}" if row.source_max_error is not None else "—",
-                    f"{row.qet1_grid_error:.6f}" if row.qet1_grid_error is not None else "—",
-                    (
-                        f"{row.nodata_fraction * 100:.1f}%"
-                        if row.nodata_fraction is not None
-                        else "—"
-                    ),
-                    (
-                        f"{row.min_elevation:.2f}..{row.max_elevation:.2f}"
-                        if row.min_elevation is not None and row.max_elevation is not None
-                        else "—"
-                    ),
-                    row.reason or _status_text(row.status),
-                ]
-                for col, text in enumerate(values):
-                    item = QTableWidgetItem(text)
-                    item.setToolTip(text)
-                    self.table.setItem(row_index, col, item)
-        finally:
-            self.table.blockSignals(False)
-            self.table.setUpdatesEnabled(True)
+        self.table_model.set_rows(rows)
         self.row_detail_label.setText("Select a tile row to inspect its full path and reason.")
         self.map_view.set_selected(None)
 
@@ -413,9 +376,7 @@ class VerifyPage(WizardPage):
         if row_index is None:
             return
         self.table.selectRow(row_index)
-        item = self.table.item(row_index, 0)
-        if item is not None:
-            self.table.scrollToItem(item)
+        self.table.scrollTo(self.table_model.index(row_index, 0))
         self.table.setFocus()
 
     def _copy_bounds(self) -> None:
