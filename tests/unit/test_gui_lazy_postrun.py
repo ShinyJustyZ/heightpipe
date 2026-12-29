@@ -225,7 +225,10 @@ def test_verify_page_builds_rows_once_and_virtualizes_50k(qapp, monkeypatch, tmp
         page._show_report(report)  # noqa: SLF001
         qapp.processEvents()
         elapsed = time.perf_counter() - started
-        assert elapsed < 0.25, f"50k report handling blocked GUI thread for {elapsed:.2f}s"
+        # Hosted CI runners are slower; keep the strict local budget and a
+        # wider CI budget that still catches non-lazy/full-table regressions.
+        budget = 0.75 if os.environ.get("CI") else 0.25
+        assert elapsed < budget, f"50k report handling blocked GUI thread for {elapsed:.2f}s"
         assert row_calls == {"page": 1, "map": 0}
         assert "Verify report detail setting: Full record list" in page.detail_note.text()
         assert "Counted in the summary and map: 50,000 OK tiles" in page.detail_note.text()
