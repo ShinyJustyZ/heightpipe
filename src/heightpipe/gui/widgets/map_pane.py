@@ -73,6 +73,7 @@ class MapPane(QFrame):
     basemapToggled = Signal(bool)
     opacityChanged = Signal(int)
     tileOpacityChanged = Signal(int)
+    coordinatesCopied = Signal(str)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -180,6 +181,9 @@ class MapPane(QFrame):
             raise ValueError(f"map view {key!r} is already registered")
         self._views[key] = view
         self.stack.addWidget(view)
+        copied = getattr(view, "coordinatesCopied", None)
+        if copied is not None:
+            copied.connect(self.coordinatesCopied.emit)
 
     def show_view(self, key: str, title: str | None = None) -> None:
         """Show a registered page map view."""

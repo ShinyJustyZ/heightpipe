@@ -11,6 +11,7 @@ from PySide6.QtWidgets import QWidget
 from heightpipe.gui import basemap
 from heightpipe.gui.widgets.basemap_store import BasemapTileStore, shared_basemap_store
 from heightpipe.gui.widgets.map_attribution import MapAttribution
+from heightpipe.gui.widgets.map_context_menu import show_coordinate_menu
 
 BACKDROP = QColor("#0f172a")
 FALLBACK_GRID = QColor("#1e293b")
@@ -22,11 +23,13 @@ class MapCanvas(QWidget):
 
     Subclasses provide `_has_content`, `paint_overlay` and optionally `_on_click`/`_on_hover`.
     Wheel zooms around the cursor, any-button drag pans, a plain left click emits `_on_click`,
-    and R resets the view to fit. When basemap tiles are unavailable (offline, cache empty)
-    a plain dark grid is painted instead and tile load errors are silently ignored.
+    right click copies coordinates, and R resets the view to fit. When basemap tiles are
+    unavailable (offline, cache empty) a plain dark grid is painted instead and tile load
+    errors are silently ignored.
     """
 
     viewChanged = Signal()
+    coordinatesCopied = Signal(str)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -208,6 +211,15 @@ class MapCanvas(QWidget):
             self.setCursor(Qt.CursorShape.ArrowCursor)
             if not dragging and button == Qt.MouseButton.LeftButton:
                 self._on_click(event.position())
+            elif not dragging and button == Qt.MouseButton.RightButton:
+                message = show_coordinate_menu(
+                    self.transform,
+                    event.position(),
+                    self,
+                    self.mapToGlobal(event.position().toPoint()),
+                )
+                if message:
+                    self.coordinatesCopied.emit(message)
             event.accept()
             return
         super().mouseReleaseEvent(event)

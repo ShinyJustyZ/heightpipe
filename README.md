@@ -65,6 +65,9 @@ as usual.
   footprint and tile map, tile preview, hillshade elevation legend,
   cross-section profile chart, sortable per-tile verification table and an
   optional OpenStreetMap basemap (cached locally, plain-grid fallback offline).
+  Right-click any map with content to copy Google Maps-style geographic
+  coordinates (`lat, lon`) or BTE Minecraft coordinates (`x, z`, rounded to
+  2 decimal places).
 
 ## Requirements
 
@@ -73,7 +76,7 @@ as usual.
 | Python | 3.11 or newer (3.12 recommended) |
 | Base packages | `numpy`, `Pillow` |
 | GDAL | Python bindings (`osgeo`), installed separately (see below) |
-| Optional: GUI | `PySide6` (extra `gui`) |
+| Optional: GUI | `PySide6`, `terrapyconvert` (extra `gui`) |
 | Optional: QET1 | `zstandard` (extra `qet1`) |
 | Optional: LiDAR | `laspy`, `lazrs`, `requests` (extra `lidar`) |
 | Optional: development | `pytest`, `ruff` (extra `dev`) |
@@ -157,6 +160,23 @@ opacity, etc.) are stored in a per-user config folder and can be changed from
 **Settings**. Map views use OpenStreetMap raster tiles when online and fall
 back to a plain grid offline; cached tiles are revalidated using the server's
 cache headers. Set `HEIGHTPIPE_BASEMAP=off` to disable basemap fetching.
+
+### Copy map coordinates
+
+Right-click a map point (without dragging) on any wizard map that has content:
+
+- **Copy geographic coordinates** copies decimal latitude and longitude in the
+  same `lat, lon` format Google Maps copies (for example
+  `54.930432718281715, 23.98875819654678`), ready to paste into a server's
+  `/tpll` command.
+- **Copy Minecraft coordinates** copies BuildTheEarth (BTE) X and Z block
+  coordinates rounded to 2 decimal places (for example
+  `4609950.67, -5361554.18`). The Y coordinate is not included. BTE is the
+  only Minecraft projection used by HeightPipe.
+
+The status bar confirms each copy. Geographic copying still works if
+`terrapyconvert` (the MIT-licensed BTE converter used for the Minecraft
+coordinates) is unavailable; only the Minecraft action is disabled.
 
 ### Advanced QET1 format
 

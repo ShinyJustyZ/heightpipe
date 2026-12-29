@@ -215,6 +215,7 @@ class MainWindow(QMainWindow):
         self.map_pane.basemapToggled.connect(self._on_basemap_toggled)
         self.map_pane.opacityChanged.connect(self._on_opacity_changed)
         self.map_pane.tileOpacityChanged.connect(self._on_tile_opacity_changed)
+        self.map_pane.coordinatesCopied.connect(self._on_coordinates_copied)
         self._apply_basemap_settings()
         self.map_pane.set_opacity(round(float(self.state.settings.basemap_opacity) * 100))
         self.map_pane.set_tile_opacity(round(float(self.state.settings.tile_opacity) * 100))
@@ -326,6 +327,9 @@ class MainWindow(QMainWindow):
         opacity = max(0.0, min(1.0, float(percent) / 100.0))
         self.state.settings = replace(self.state.settings, tile_opacity=opacity)
         self._schedule_settings_save()
+
+    def _on_coordinates_copied(self, message: str) -> None:
+        self.statusBar().showMessage(message, 4000)
 
     def _schedule_settings_save(self) -> None:
         self._settings_save_timer.start()

@@ -38,7 +38,7 @@ STATUS_COLORS = {
     "skipped_empty": QColor("#475569"),
 }
 PLANNED_COLOR = QColor("#1b5f97")
-MAP_HINT = "Wheel zoom · drag pan · click selects · R reset"
+MAP_HINT = "Wheel zoom · drag pan · click selects · right-click coords · R reset"
 _GRID_PEN = QPen(QColor(11, 18, 32, 220), 1.0)
 _STATUS_PRIORITY = {
     STATUS_OVERFLOW: 6,

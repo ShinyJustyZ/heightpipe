@@ -99,7 +99,9 @@ The wizard moves through these steps:
 5. **Run** — watch progress and choose post-run verification (**Full** is the
    default; **Fast** skips source sampling; **Skip** lets you verify later).
 6. **Preview & map** — inspect tiles on the map, view elevation shading, and
-   draw cross-section profiles.
+   draw cross-section profiles. Right-click any map with content to copy
+   Google Maps-style `lat, lon` coordinates or BTE Minecraft `x, z` coordinates
+   (rounded to 2 decimals).
 7. **Verify report** — confirm the output is OK and copy the `bounds.txt`
    values if your server setup asks for them.
 

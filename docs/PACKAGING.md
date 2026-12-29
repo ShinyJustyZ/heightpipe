@@ -11,7 +11,7 @@ compiled code of our own.
 | Python | 3.11+ (3.12 recommended) | `pyproject.toml` requires `>=3.11` |
 | Base deps | `numpy>=1.24`, `Pillow>=9.0` | pure wheels |
 | `[qet1]` | `zstandard>=0.19` | QET1 encode/decode; PNG works without it |
-| `[gui]` | `PySide6>=6.5` | includes QtNetwork (used for the optional basemap) |
+| `[gui]` | `PySide6>=6.5`, `terrapyconvert>=1.0.1,<2` | QtNetwork for the optional basemap; terrapyconvert for BTE Minecraft map coordinates |
 | `[lidar]` | `laspy>=2.4`, `lazrs>=0.6`, `requests>=2.28` | classified LAS/LAZ via laspy; `lazrs` enables `.laz` |
 | `[dev]` | `pytest>=8.0`, `ruff>=0.5` | tests/lint |
 | GDAL | `osgeo` Python bindings | **not** in `pyproject.toml`; install separately |
@@ -130,8 +130,9 @@ powershell -ExecutionPolicy Bypass -File scripts\build_windows.ps1 -DistDir dist
 
 The script runs PyInstaller with `packaging/entry_gui.py` (which calls
 `multiprocessing.freeze_support()` before starting the GUI), collects GDAL
-data/submodules and the `heightpipe` package assets, and includes the optional
-runtime imports (`PySide6.QtNetwork`, `laspy`, `lazrs`). The result is
+data/submodules, the `heightpipe` package assets and the `terrapyconvert`
+projection data (`conformal.txt`), and includes the optional runtime imports
+(`PySide6.QtNetwork`, `laspy`, `lazrs`). The result is
 `dist\HeightPipe\HeightPipe.exe`, and the script also creates
 `dist\HeightPipe-windows-x64.zip` for distribution. `packaging/entry_cli.py` is
 available if you also want a frozen headless CLI executable.
@@ -177,6 +178,10 @@ Checklist / gotchas for a frozen build:
 - **laspy/lazrs** are imported lazily; add `--hidden-import laspy` and
   `--hidden-import lazrs` if LiDAR support is wanted in the frozen app.
   `zstandard` and `PySide6` are discovered through normal imports.
+- **terrapyconvert**: the right-click Minecraft coordinate copy needs the
+  package's `conformal.txt` data file. The build script uses
+  `--collect-all terrapyconvert` so the frozen app bundles it. Without the
+  package the GUI still runs and only the Minecraft copy action is disabled.
 - **CLI**: use a separate entry point for the headless CLI
   (`from heightpipe.cli import main; raise SystemExit(main())`), or invoke
   `python -m heightpipe.cli` on non-frozen installs.

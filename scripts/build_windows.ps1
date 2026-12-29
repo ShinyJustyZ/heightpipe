@@ -61,6 +61,7 @@ New-Item -ItemType Directory -Path $stageDist -Force | Out-Null
     --collect-data osgeo `
     --collect-submodules osgeo `
     --collect-data heightpipe `
+    --collect-all terrapyconvert `
     --copy-metadata heightpipe `
     --add-data "$assetsPath;heightpipe\gui\assets" `
     --hidden-import PySide6.QtNetwork `
