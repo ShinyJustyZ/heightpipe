@@ -7,6 +7,7 @@ from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
+    QDialog,
     QDoubleSpinBox,
     QFormLayout,
     QGroupBox,
@@ -15,6 +16,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QMessageBox,
+    QPlainTextEdit,
     QProgressBar,
     QPushButton,
     QTableWidget,
@@ -28,6 +30,8 @@ from heightpipe.gui.formatting import (
     fixes_overview,
     inspection_file_rows,
     inspection_takeaway,
+    prepared_details_text,
+    prepared_details_truncated,
     prepared_stats,
     summarize_inspection,
     summarize_prepared,
@@ -43,8 +47,8 @@ from heightpipe.gui.workers import (
     WorkerOutcome,
     format_progress,
     inspect_task,
+    prepare_bar_percent,
     prepare_task,
-    progress_percent,
 )
 from heightpipe.pipeline.inspect_stage import InputInspection
 from heightpipe.pipeline.source_footprint import (
@@ -57,6 +61,8 @@ LIDAR_ENGINE_ITEMS = (
     ("CloudCompare QCSF — cloth filter", "cloudcompare-csf"),
     ("PDAL CSF — cloth filter", "pdal-csf"),
 )
+MAX_INSPECTION_ROWS = 200
+ISSUES_COLUMN_WIDTH = 210
 
 
 class InspectPage(WizardPage):
@@ -130,8 +136,9 @@ class InspectPage(WizardPage):
         header.setStretchLastSection(False)
         header.setSectionResizeMode(0, QHeaderView.ResizeMode.Interactive)
         header.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
-        header.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
+        header.setSectionResizeMode(2, QHeaderView.ResizeMode.Fixed)
         self.files_table.setColumnWidth(0, 180)
+        self.files_table.setColumnWidth(2, ISSUES_COLUMN_WIDTH)
         self.files_table.setFixedHeight(86)
         self.files_table.setItemDelegateForColumn(
             2, StatusPillDelegate(self.files_table, kind="files")
@@ -235,6 +242,10 @@ class InspectPage(WizardPage):
         self.prepare_button.setObjectName("primaryButton")
         self.prepare_button.clicked.connect(self._start_prepare)
         action_row.addWidget(self.prepare_button)
+        self.cancel_button = QPushButton("Cancel")
+        self.cancel_button.clicked.connect(self._cancel_task)
+        self.cancel_button.setVisible(False)
+        action_row.addWidget(self.cancel_button)
         self.progress_bar = QProgressBar()
         self.progress_bar.setRange(0, 100)
         self.progress_bar.setValue(0)
@@ -254,6 +265,10 @@ class InspectPage(WizardPage):
         self.result_label.setWordWrap(True)
         self.result_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         result_layout.addWidget(self.result_label)
+        self.details_button = QPushButton("Show full details…")
+        self.details_button.clicked.connect(self._show_prepared_details)
+        self.details_button.setVisible(False)
+        result_layout.addWidget(self.details_button, alignment=Qt.AlignmentFlag.AlignLeft)
         self.result_group.setVisible(False)
         layout.addWidget(self.result_group)
         layout.addStretch(1)
@@ -306,15 +321,22 @@ class InspectPage(WizardPage):
     def _populate_from_inspection(self, inspection: InputInspection) -> None:
         self.summary_headline.setText(inspection_takeaway(inspection))
         self.summary_label.setText(summarize_inspection(inspection))
-        rows = inspection_file_rows(inspection)
-        self.files_table.setRowCount(len(rows))
-        for row_index, (name, details, issues) in enumerate(rows):
-            for col, text in enumerate((name, details, issues)):
-                item = QTableWidgetItem(text)
-                item.setToolTip(text)
-                if col == 1:
-                    item.setForeground(QColor("#64748b"))
-                self.files_table.setItem(row_index, col, item)
+        rows = inspection_file_rows(inspection, limit=MAX_INSPECTION_ROWS)
+        self.files_table.blockSignals(True)
+        self.files_table.setUpdatesEnabled(False)
+        try:
+            self.files_table.clearContents()
+            self.files_table.setRowCount(len(rows))
+            for row_index, (name, details, issues) in enumerate(rows):
+                for col, text in enumerate((name, details, issues)):
+                    item = QTableWidgetItem(text)
+                    item.setToolTip(text)
+                    if col == 1:
+                        item.setForeground(QColor("#64748b"))
+                    self.files_table.setItem(row_index, col, item)
+        finally:
+            self.files_table.setUpdatesEnabled(True)
+            self.files_table.blockSignals(False)
         header_height = max(34, self.files_table.horizontalHeader().sizeHint().height())
         row_height = max(30, self.files_table.verticalHeader().defaultSectionSize())
         table_height = header_height + max(1, len(rows)) * row_height + 12
@@ -382,11 +404,30 @@ class InspectPage(WizardPage):
         prepared = self.state.prepared
         if prepared is None:
             self.result_stats.clear()
+            self.details_button.setVisible(False)
             self.result_group.setVisible(False)
             return
         self.result_stats.set_stats(prepared_stats(prepared))
         self.result_label.setText(summarize_prepared(prepared))
+        self.details_button.setVisible(prepared_details_truncated(prepared))
         self.result_group.setVisible(True)
+
+    def _show_prepared_details(self) -> None:
+        prepared = self.state.prepared
+        if prepared is None:
+            return
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Prepared DEM — full details")
+        dialog.resize(640, 480)
+        dialog_layout = QVBoxLayout(dialog)
+        text_edit = QPlainTextEdit()
+        text_edit.setReadOnly(True)
+        text_edit.setPlainText(prepared_details_text(prepared))
+        dialog_layout.addWidget(text_edit)
+        close_button = QPushButton("Close")
+        close_button.clicked.connect(dialog.accept)
+        dialog_layout.addWidget(close_button, alignment=Qt.AlignmentFlag.AlignRight)
+        dialog.exec()
 
     # ------------------------------------------------------------------ task lifecycle
     def on_enter(self) -> None:
@@ -442,9 +483,20 @@ class InspectPage(WizardPage):
             "prepare",
         )
 
+    def _cancel_task(self) -> None:
+        if self.controller.is_running:
+            self.controller.cancel()
+            self.cancel_button.setEnabled(False)
+            self._set_status("Cancelling… waiting for the task to stop.", "warning")
+
     def _on_progress(self, event: object) -> None:
-        percent = progress_percent(event)
-        self.progress_bar.setValue(percent)
+        stage = getattr(event, "stage", "")
+        if stage == "prepare":
+            percent = prepare_bar_percent(event)
+            if percent is not None:
+                self.progress_bar.setValue(min(99, percent))
+        elif stage == "inspect" and self.controller.is_running:
+            self.inspect_busy_label.setText(format_progress(event))
         self._set_status(format_progress(event), "info")
 
     def _on_outcome(self, outcome: WorkerOutcome) -> None:
@@ -493,6 +545,7 @@ class InspectPage(WizardPage):
         prepared = outcome.payload["result"]
         self.state.prepared = prepared
         self.state.zoom = prepared.zoom
+        self.progress_bar.setValue(100)
         self._show_prepared()
         self._set_status("✓ Ready — DEM prepared. Click Next to choose zoom and format.", "ok")
         QTimer.singleShot(0, lambda: scroll_into_view(self.result_group))
@@ -504,6 +557,8 @@ class InspectPage(WizardPage):
     def _set_busy(self, busy: bool, *, inspecting: bool = False) -> None:
         self._busy = bool(busy)
         self.inspect_row.setVisible(bool(busy) and inspecting)
+        self.cancel_button.setVisible(bool(busy))
+        self.cancel_button.setEnabled(bool(busy))
         if not busy:
             self.progress_bar.setVisible(False)
         self._sync_fix_enabled()

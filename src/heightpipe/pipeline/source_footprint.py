@@ -4,12 +4,15 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from heightpipe.core.errors import HeightPipeError
+from heightpipe.core.events import CancelToken, ProgressCallback, emit_progress
 from heightpipe.core.models import Bounds
 from heightpipe.geo.crs import transform_bounds
-from heightpipe.pipeline.inspect_stage import InputInspection
+
+if TYPE_CHECKING:
+    from heightpipe.pipeline.inspect_stage import InputInspection
 
 KIND_RASTER = "raster"
 KIND_LIDAR = "lidar"
@@ -63,24 +66,42 @@ def compute_source_footprints(
     inspection: InputInspection | None,
     *,
     fallback: Bounds | None = None,
+    progress: ProgressCallback | None = None,
+    cancel_token: CancelToken | None = None,
 ) -> tuple[SourceFootprint, ...]:
     """Return WGS84 footprints for every inspected source file that has a usable CRS.
 
+    When the inspection was created by `inspect_inputs`, its precomputed cached tuple is
+    reused so pages never repeat thousands of coordinate transforms on the GUI thread.
     When the inspection has no usable footprints, `fallback` (e.g. the prepared DEM bounds)
     is returned as a single 'prepared DEM' footprint so the pre-run map still shows the extent.
     """
-    footprints: list[SourceFootprint] = []
-    if inspection is not None:
-        if inspection.raster is not None:
-            for info in inspection.raster.files:
-                epsg = info.epsg or inspection.common_epsg
-                item = _footprint(info.path, info.extent, epsg, KIND_RASTER)
-                if item is not None:
-                    footprints.append(item)
-        if inspection.lidar is not None:
-            for lidar in inspection.lidar.files:
-                epsg = lidar.epsg or inspection.common_epsg
-                item = _footprint(lidar.path, lidar.extent, epsg, KIND_LIDAR)
+    if inspection is not None and getattr(inspection, "footprints_ready", False):
+        cached = inspection.footprints
+        if cached or fallback is None:
+            return cached
+        footprints: list[SourceFootprint] = []
+    else:
+        footprints = []
+        if inspection is not None:
+            items: list[tuple[Path, tuple[float, float, float, float], int | None, str]] = []
+            if inspection.raster is not None:
+                for info in inspection.raster.files:
+                    items.append(
+                        (info.path, info.extent, info.epsg or inspection.common_epsg, KIND_RASTER)
+                    )
+            if inspection.lidar is not None:
+                for lidar in inspection.lidar.files:
+                    items.append(
+                        (lidar.path, lidar.extent, lidar.epsg or inspection.common_epsg, KIND_LIDAR)
+                    )
+            total = len(items)
+            for index, (path, extent, epsg, kind) in enumerate(items):
+                if cancel_token is not None:
+                    cancel_token.raise_if_cancelled()
+                if progress is not None and (index == 0 or index % 50 == 0 or index + 1 == total):
+                    emit_progress(progress, "inspect", index, total, "computing source footprints")
+                item = _footprint(path, extent, epsg, kind)
                 if item is not None:
                     footprints.append(item)
     if not footprints and fallback is not None:

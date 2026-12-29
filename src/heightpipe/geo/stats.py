@@ -11,6 +11,7 @@ from typing import Any
 
 from heightpipe.config.defaults import FEET_TO_METERS
 from heightpipe.core.errors import GeoError
+from heightpipe.core.events import CancelToken, ProgressCallback, emit_progress
 from heightpipe.geo.gdal_env import get_gdal
 
 logger = logging.getLogger(__name__)
@@ -62,14 +63,24 @@ def raster_elevation_range(
 
 
 def dataset_elevation_range(
-    paths: Sequence[Path | str], *, feet_to_metres: bool = False
+    paths: Sequence[Path | str],
+    *,
+    feet_to_metres: bool = False,
+    progress: ProgressCallback | None = None,
+    cancel_token: CancelToken | None = None,
+    stage: str = "prepare",
 ) -> ElevationRange | None:
     """Aggregate elevation envelopes across rasters; empty files are ignored."""
-    ranges = [
-        r
-        for r in (raster_elevation_range(p, feet_to_metres=feet_to_metres) for p in paths)
-        if r is not None
-    ]
+    path_list = list(paths)
+    total = len(path_list)
+    ranges: list[ElevationRange] = []
+    for index, path in enumerate(path_list):
+        if cancel_token is not None:
+            cancel_token.raise_if_cancelled()
+        result = raster_elevation_range(path, feet_to_metres=feet_to_metres)
+        if result is not None:
+            ranges.append(result)
+        emit_progress(progress, stage, index + 1, total, f"elevation stats {Path(path).name}")
     if not ranges:
         return None
     return ElevationRange(

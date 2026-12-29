@@ -58,6 +58,22 @@ def test_inspect_inputs_lidar_only_with_histograms(make_las, tmp_path):
     }
 
 
+def test_inspect_inputs_rasters_cache_source_footprints(make_geotiff, ramp, tmp_path):
+    make_geotiff(
+        tmp_path / "dem.tif",
+        ramp(4, 4),
+        epsg=4326,
+        nodata=-9999.0,
+        geotransform=(11.8, 0.01, 0.0, 57.8, 0.0, -0.01),
+    )
+    from heightpipe.pipeline.source_footprint import compute_source_footprints
+
+    result = inspect_inputs(tmp_path, compute_stats=False)
+    assert result.footprints_ready is True
+    assert len(result.footprints) == 1 and result.footprints[0].label == "dem.tif"
+    assert compute_source_footprints(result) is result.footprints
+
+
 @pytest.mark.skipif(
     not (has_gdal and has_laspy), reason="GDAL Python bindings or laspy not installed"
 )

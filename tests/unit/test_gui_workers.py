@@ -4,7 +4,8 @@ from pathlib import Path
 
 from heightpipe.config.settings import Settings
 from heightpipe.core.events import CancelToken
-from heightpipe.core.models import ProgressEvent
+from heightpipe.core.models import Bounds, ProgressEvent
+from heightpipe.geo.inspect import DatasetInspection, RasterInfo
 from heightpipe.gui.state import WizardState
 from heightpipe.gui.workers import (
     PrepareRequest,
@@ -14,6 +15,7 @@ from heightpipe.gui.workers import (
     format_progress,
     inspect_task,
     overall_percent,
+    prepare_bar_percent,
     prepare_task,
     progress_percent,
     run_task,
@@ -21,6 +23,8 @@ from heightpipe.gui.workers import (
 )
 from heightpipe.lidar.classification import ClassSelection
 from heightpipe.lidar.options import LidarOptions, RasterizeParams
+from heightpipe.pipeline.inspect_stage import InputInspection
+from heightpipe.pipeline.prepare_stage import PrepareResult
 
 
 def _sample_run_request(tmp_path: Path) -> RunRequest:
@@ -206,3 +210,98 @@ def test_wizard_state_builds_requests(tmp_path):
     state.zoom = 15
     state.invalidate_after_source_change()
     assert state.inspection is None and state.prepared is None and state.zoom is None
+
+
+def test_prepare_bar_percent_never_reaches_100_from_live_progress():
+    assert prepare_bar_percent(ProgressEvent("lidar", 1, 2, "rasterizing")) is None
+    assert prepare_bar_percent(ProgressEvent("inspect", 1, 2, "inspecting")) is None
+    assert prepare_bar_percent(ProgressEvent("prepare", 0, 10, "")) == 0
+    assert prepare_bar_percent(ProgressEvent("prepare", 5, 10, "")) == 50
+    assert prepare_bar_percent(ProgressEvent("prepare", 10, 10, "prepare complete")) == 99
+    assert prepare_bar_percent(ProgressEvent("prepare", 99, 1, "")) == 99
+    assert (
+        format_progress(ProgressEvent("prepare", 10, 10, "prepare complete"))
+        == "Prepare 100% — prepare complete"
+    )
+
+
+def _big_raster_inspection(tmp_path, count=3200):
+    base = RasterInfo(
+        path=tmp_path / "dem_0000.tif",
+        driver="GTiff",
+        width=2,
+        height=2,
+        bands=1,
+        dtype="Float32",
+        crs_present=True,
+        epsg=4326,
+        pixel_size_x=0.01,
+        pixel_size_y=-0.01,
+        flipped=False,
+        nodata=-9999.0,
+        min_value=1.0,
+        max_value=2.0,
+        extent=(11.0, 59.0, 11.1, 59.1),
+    )
+    files = tuple(
+        RasterInfo(**{**base.__dict__, "path": tmp_path / f"dem_{index:04d}.tif"})
+        for index in range(count)
+    )
+    dataset = DatasetInspection(
+        source_dir=tmp_path,
+        files=files,
+        common_epsg=4326,
+        crs_consistent=True,
+        has_missing_crs=False,
+        resolution=0.01,
+        extent=(11.0, 59.0, 11.1, 59.1),
+        min_value=1.0,
+        max_value=2.0,
+    )
+    return InputInspection(source_dir=tmp_path, raster=dataset, lidar=None, footprints_ready=True)
+
+
+def test_large_inspection_summary_is_lightweight(tmp_path):
+    inspection = _big_raster_inspection(tmp_path)
+    summary = inspection.to_summary_dict()
+    assert summary["file_count"] == 3200
+    assert summary["files_total"] == 3200 and summary["files_truncated"] is True
+    assert len(summary["files"]) == 20
+    assert summary["files"][0]["path"].endswith("dem_0000.tif")
+    assert "lidar" not in summary
+
+
+def test_large_prepare_summary_is_lightweight(tmp_path):
+    class _RasterStub:
+        def to_dict(self):
+            return {"path": "x.tif"}
+
+    rasters = tuple(_RasterStub() for _ in range(3200))
+    result = PrepareResult(
+        name="demo",
+        source_dir=tmp_path / "src",
+        work_dir=tmp_path / "work",
+        dem_dir=tmp_path / "work" / "dem",
+        org_vrt=tmp_path / "work" / "org.vrt",
+        dem_vrt=tmp_path / "work" / "dem.vrt",
+        dataset_json=tmp_path / "work" / "dataset.json",
+        working_files=(tmp_path / "a.tif",),
+        crs_epsg=4326,
+        bounds=Bounds(11.0, 59.0, 11.1, 59.1),
+        zoom=14,
+        suggested_zoom=14,
+        resolution_m=1.0,
+        elevation=None,
+        fixes={"flip": 1},
+        warnings=tuple(f"w{index}" for index in range(50)),
+        files=rasters,  # type: ignore[arg-type]
+        lidar_files=(),
+        lidar_rasters=(),
+    )
+    summary = result.to_summary_dict()
+    assert summary["dataset_json"] == str(result.dataset_json)
+    assert summary["files_total"] == 3200 and len(summary["files"]) == 20
+    assert summary["working_files_total"] == 1
+    assert len(summary["warnings"]) == 20 and summary["warnings_total"] == 50
+    assert summary["summary_truncated"] is True
+    assert len(result.to_dict()["files"]) == 3200

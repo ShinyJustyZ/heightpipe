@@ -11,6 +11,7 @@ from typing import Any
 
 from heightpipe.config.defaults import LIDAR_EXTENSIONS
 from heightpipe.core.errors import GeoError, LidarError
+from heightpipe.core.events import CancelToken, ProgressCallback, emit_progress
 
 logger = logging.getLogger(__name__)
 
@@ -218,11 +219,26 @@ def inspect_las(path: Path | str) -> LidarInfo:
     )
 
 
-def inspect_lidar_files(paths: list[Path] | tuple[Path, ...], source_dir: Path) -> LidarDiscovery:
+def inspect_lidar_files(
+    paths: list[Path] | tuple[Path, ...],
+    source_dir: Path,
+    *,
+    progress: ProgressCallback | None = None,
+    cancel_token: CancelToken | None = None,
+    stage: str = "inspect",
+) -> LidarDiscovery:
     """Aggregate header metadata for explicit LiDAR paths."""
     if not paths:
         raise LidarError(f"no LiDAR files (.las/.laz) found in {source_dir}")
-    files = tuple(inspect_las(path) for path in paths)
+    total = len(paths)
+    items: list[LidarInfo] = []
+    for index, path in enumerate(paths):
+        if cancel_token is not None:
+            cancel_token.raise_if_cancelled()
+        emit_progress(progress, stage, index, total, f"inspecting {Path(path).name}")
+        items.append(inspect_las(path))
+    emit_progress(progress, stage, total, total, f"inspected {total} LiDAR file(s)")
+    files = tuple(items)
     epsg_values = {info.epsg for info in files if info.crs_present and info.epsg is not None}
     common_epsg = next(iter(epsg_values)) if len(epsg_values) == 1 else None
     crs_keys = {(info.crs_present, info.epsg) for info in files}
@@ -245,11 +261,21 @@ def inspect_lidar_files(paths: list[Path] | tuple[Path, ...], source_dir: Path) 
     )
 
 
-def inspect_lidar_source(source_dir: Path | str) -> LidarDiscovery:
+def inspect_lidar_source(
+    source_dir: Path | str,
+    *,
+    progress: ProgressCallback | None = None,
+    cancel_token: CancelToken | None = None,
+    stage: str = "inspect",
+) -> LidarDiscovery:
     """Discover and inspect all .las/.laz files under source_dir."""
+    if cancel_token is not None:
+        cancel_token.raise_if_cancelled()
     root = Path(source_dir)
     paths = discover_lidar(root)
-    return inspect_lidar_files(paths, root)
+    return inspect_lidar_files(
+        paths, root, progress=progress, cancel_token=cancel_token, stage=stage
+    )
 
 
 def iter_las_chunks(path: Path | str, *, chunk_size: int = DEFAULT_CHUNK_SIZE) -> Iterator[Any]:

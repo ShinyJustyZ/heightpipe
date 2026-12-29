@@ -68,6 +68,7 @@ def rasterize_las(
     params: RasterizeParams,
     epsg: int | None = None,
     chunk_size: int = DEFAULT_CHUNK_SIZE,
+    cancel_token: CancelToken | None = None,
 ) -> RasterizeResult:
     """Rasterize selected classification points of one LAS/LAZ file to a GeoTIFF."""
     source = Path(path)
@@ -77,6 +78,8 @@ def rasterize_las(
     spec = grid_spec_for_bounds(info.min_x, info.min_y, info.max_x, info.max_y, params.grid_step)
     acc = CellAccumulator(spec, params.cell_stat)
     for chunk in classification.iter_point_chunks(source, chunk_size=chunk_size):
+        if cancel_token is not None:
+            cancel_token.raise_if_cancelled()
         mask = selection.matches(chunk.classification)
         if np.any(mask):
             acc.add(chunk.x[mask], chunk.y[mask], chunk.z[mask])
@@ -98,13 +101,22 @@ def rasterize_las(
 
 
 def _rasterize_one(
-    info: LidarInfo, out_path: Path, options: LidarOptions, epsg: int | None
+    info: LidarInfo,
+    out_path: Path,
+    options: LidarOptions,
+    epsg: int | None,
+    cancel_token: CancelToken | None = None,
 ) -> RasterizeResult:
     params = options.raster
     engine = options.engine
     if engine == "laspy":
         return rasterize_las(
-            info.path, out_path, selection=options.selection, params=params, epsg=epsg
+            info.path,
+            out_path,
+            selection=options.selection,
+            params=params,
+            epsg=epsg,
+            cancel_token=cancel_token,
         )
     if engine in ("cloudcompare-csf", "cloudcompare-classified"):
         request = cloudcompare.CloudCompareRequest(
@@ -162,7 +174,7 @@ def rasterize_lidar_files(
         emit_progress(progress, STAGE_NAME, index - 1, total, f"rasterizing {info.path.name}")
         epsg = int(epsg_override) if epsg_override is not None else info.epsg
         out_path = target_dir / f"{index:04d}_{info.path.stem}.tif"
-        result = _rasterize_one(info, out_path, options, epsg)
+        result = _rasterize_one(info, out_path, options, epsg, cancel_token=cancel_token)
         results.append(result)
         emit_progress(progress, STAGE_NAME, index, total, f"rasterized {info.path.name}")
     return results

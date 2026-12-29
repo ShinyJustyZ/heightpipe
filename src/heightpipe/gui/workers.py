@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
@@ -31,7 +32,7 @@ STAGE_LABELS = {
 }
 
 try:  # PySide6 is optional for non-GUI tests of the pure payload helpers
-    from PySide6.QtCore import QObject, QThread, Signal, Slot
+    from PySide6.QtCore import QObject, QThread, QTimer, Signal, Slot
 
     QT_AVAILABLE = True
 except ImportError:  # pragma: no cover - exercised only without PySide6
@@ -189,6 +190,18 @@ def progress_percent(event: ProgressEvent) -> int:
     return int(round(max(0.0, min(1.0, event.fraction)) * 100.0))
 
 
+def prepare_bar_percent(event: ProgressEvent) -> int | None:
+    """0..99 progress for the Prepare bar; None for status-only stages (e.g. lidar).
+
+    Live progress is intentionally clamped to 99: only the finished Prepare outcome
+    may set the bar to 100 once the task has actually returned.
+    """
+    if event.stage != "prepare" or event.total <= 0:
+        return 0 if event.stage == "prepare" else None
+    percent = int(round(max(0.0, min(1.0, event.fraction)) * 100.0))
+    return min(99, max(0, percent))
+
+
 def overall_percent(event: ProgressEvent) -> int:
     """Weighted 0..100 run progress across prepare (0-15), tiling (15-93), verify (93-100)."""
     if event.stage in ("prepare", "lidar"):
@@ -243,7 +256,13 @@ def inspect_task(
     if cancel_token is not None and cancel_token.is_cancelled:
         return WorkerOutcome(kind="inspect", ok=False, cancelled=True, error="cancelled")
     try:
-        inspection = inspect_inputs(source_dir, compute_stats=True, with_histograms=with_histograms)
+        inspection = inspect_inputs(
+            source_dir,
+            compute_stats=True,
+            with_histograms=with_histograms,
+            progress=progress,
+            cancel_token=cancel_token,
+        )
     except CancelledError:
         return WorkerOutcome(kind="inspect", ok=False, cancelled=True, error="cancelled")
     except HeightPipeError as exc:
@@ -253,7 +272,7 @@ def inspect_task(
     return WorkerOutcome(
         kind="inspect",
         ok=True,
-        payload={"inspection": inspection, "summary": inspection.to_dict()},
+        payload={"inspection": inspection, "summary": inspection.to_summary_dict()},
     )
 
 
@@ -284,7 +303,7 @@ def prepare_task(
     return WorkerOutcome(
         kind="prepare",
         ok=True,
-        payload={"result": result, "summary": result.to_dict()},
+        payload={"result": result, "summary": result.to_summary_dict()},
     )
 
 
@@ -371,12 +390,17 @@ if QT_AVAILABLE:
 
         progress = Signal(object)
         finished = Signal(object)
+        WATCHDOG_INTERVAL_MS = 150
 
         def __init__(self, parent: QObject | None = None) -> None:
             super().__init__(parent)
             self._thread: QThread | None = None
             self._worker: _TaskWorker | None = None
             self._running = False
+            self._kind = ""
+            self._watchdog = QTimer(self)
+            self._watchdog.setInterval(self.WATCHDOG_INTERVAL_MS)
+            self._watchdog.timeout.connect(self._check_watchdog)
 
         @property
         def is_running(self) -> bool:
@@ -396,8 +420,10 @@ if QT_AVAILABLE:
             thread.finished.connect(thread.deleteLater)
             self._thread = thread
             self._worker = worker
+            self._kind = kind
             self._running = True
             thread.start()
+            self._watchdog.start()
 
         def cancel(self) -> None:
             """Request cooperative cancellation of the running task."""
@@ -412,6 +438,18 @@ if QT_AVAILABLE:
             thread.quit()
             return bool(thread.wait(int(timeout_ms)))
 
+        def _release_worker(self) -> QThread | None:
+            worker = self._worker
+            thread = self._thread
+            self._running = False
+            self._worker = None
+            if worker is not None:
+                with contextlib.suppress(RuntimeError, TypeError):
+                    worker.signals.progress.disconnect(self._on_worker_progress)
+                    worker.signals.finished.disconnect(self._on_finished)
+                worker.deleteLater()
+            return thread
+
         @Slot(object)
         def _on_worker_progress(self, event: object) -> None:
             # Ignore late queued progress from an already finished/replaced worker.
@@ -424,24 +462,50 @@ if QT_AVAILABLE:
             # Never block the GUI thread here (no thread.wait()): just ask the worker
             # thread's event loop to quit and let QThread.finished clean it up.
             worker = self._worker
-            thread = self._thread
-            if worker is not None and self.sender() is not worker.signals:
-                return
-            self._running = False
-            self._worker = None
-            if worker is not None:
-                worker.signals.progress.disconnect(self._on_worker_progress)
-                worker.signals.finished.disconnect(self._on_finished)
-                worker.deleteLater()
+            if worker is None or self.sender() is not worker.signals:
+                return  # double delivery or stale signal: ignore
+            self._watchdog.stop()
+            thread = self._release_worker()
             if thread is not None:
                 thread.quit()
             self.finished.emit(outcome)
 
         @Slot()
+        def _check_watchdog(self) -> None:
+            if not self._running:
+                self._watchdog.stop()
+                return
+            thread = self._thread
+            if thread is not None and thread.isFinished():
+                self._deliver_watchdog()
+
+        @Slot()
         def _on_thread_finished(self) -> None:
             thread = self.sender()
-            if thread is self._thread:
-                self._thread = None
+            if thread is not self._thread:
+                return  # finished signal from an older, already-replaced thread
+            self._thread = None
+            if self._running:
+                self._deliver_watchdog()
+
+        def _deliver_watchdog(self) -> None:
+            if not self._running:
+                return
+            self._watchdog.stop()
+            kind = self._kind
+            thread = self._release_worker()
+            if thread is not None and not thread.isFinished():
+                thread.quit()
+            self.finished.emit(
+                WorkerOutcome(
+                    kind=kind,
+                    ok=False,
+                    error=(
+                        "worker thread ended without delivering a result — the task may have "
+                        "crashed or been stopped unexpectedly; please try again"
+                    ),
+                )
+            )
 
 
 __all__ = [
@@ -455,6 +519,7 @@ __all__ = [
     "format_progress",
     "inspect_task",
     "overall_percent",
+    "prepare_bar_percent",
     "prepare_task",
     "progress_percent",
     "run_task",

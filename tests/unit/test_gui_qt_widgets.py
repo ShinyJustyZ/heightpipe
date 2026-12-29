@@ -428,3 +428,175 @@ def test_profile_chart_hover_sync_and_tile_marker(qapp):
     tile_view.set_hover_point(None)
     assert not tile_view.grab().isNull()
     tile_view.close()
+
+
+# --------------------------------------------------------------------------- Stage 1 inspect page
+
+
+def _inspection_3200(tmp_path: Path):
+    from heightpipe.geo.inspect import DatasetInspection, RasterInfo
+    from heightpipe.pipeline.inspect_stage import InputInspection
+
+    base = RasterInfo(
+        path=tmp_path / "dem_0000.tif",
+        driver="GTiff",
+        width=2,
+        height=2,
+        bands=1,
+        dtype="Float32",
+        crs_present=True,
+        epsg=4326,
+        pixel_size_x=0.01,
+        pixel_size_y=-0.01,
+        flipped=False,
+        nodata=-9999.0,
+        min_value=1.0,
+        max_value=2.0,
+        extent=(11.0, 59.0, 11.1, 59.1),
+    )
+    files = tuple(
+        RasterInfo(**{**base.__dict__, "path": tmp_path / f"dem_{index:04d}.tif"})
+        for index in range(3200)
+    )
+    dataset = DatasetInspection(
+        source_dir=tmp_path,
+        files=files,
+        common_epsg=4326,
+        crs_consistent=True,
+        has_missing_crs=False,
+        resolution=0.01,
+        extent=(11.0, 59.0, 11.1, 59.1),
+        min_value=1.0,
+        max_value=2.0,
+    )
+    return InputInspection(
+        source_dir=tmp_path, raster=dataset, lidar=None, footprints=(), footprints_ready=True
+    )
+
+
+def test_inspect_page_large_outcome_is_capped_fast_and_fixed_width(qapp, tmp_path):
+    from PySide6.QtWidgets import QHeaderView
+
+    from heightpipe.gui.pages.inspect_page import InspectPage
+
+    inspection = _inspection_3200(tmp_path)
+    page = InspectPage(WizardState())
+    page.resize(900, 700)
+    started = time.perf_counter()
+    page._on_outcome(  # noqa: SLF001
+        WorkerOutcome(
+            kind="inspect",
+            ok=True,
+            payload={"inspection": inspection, "summary": inspection.to_summary_dict()},
+        )
+    )
+    elapsed = time.perf_counter() - started
+    qapp.processEvents()
+    try:
+        assert elapsed < 0.75, f"outcome handling took {elapsed:.3f}s"
+        assert page.files_table.rowCount() == 201
+        assert page.files_table.item(200, 0).text() == "… and 3000 more files"
+        header = page.files_table.horizontalHeader()
+        assert header.sectionResizeMode(2) == QHeaderView.ResizeMode.Fixed
+        assert page.files_table.columnWidth(2) == 210
+        assert page.files_table.rowCount() < 1 + 3200
+    finally:
+        page.close()
+
+
+def test_inspect_page_progress_never_100_before_outcome_and_cancel_re_enables(
+    qapp, tmp_path, monkeypatch
+):
+    from types import SimpleNamespace
+
+    from PySide6.QtWidgets import QMessageBox
+
+    from heightpipe.gui.pages.inspect_page import InspectPage
+
+    state = WizardState()
+    state.inspection = _inspection_3200(tmp_path)
+    page = InspectPage(state)
+    page.progress_bar.setValue(0)
+    page._on_progress(ProgressEvent("lidar", 10, 10, "rasterized x.las"))  # noqa: SLF001
+    assert page.progress_bar.value() == 0
+    page._on_progress(ProgressEvent("prepare", 100, 100, "prepare complete"))  # noqa: SLF001
+    assert page.progress_bar.value() == 99
+
+    bounds = SimpleNamespace(format_bounds_txt=lambda: "minX: 1.0, minZ: 2.0, maxX: 3.0, maxZ: 4.0")
+    prepared = SimpleNamespace(
+        bounds=bounds,
+        suggested_zoom=14,
+        resolution_m=1.0,
+        elevation=None,
+        fixes={},
+        lidar_rasters=(),
+        lidar_files=(),
+        warnings=(),
+        work_dir=tmp_path / "work",
+        zoom=14,
+    )
+    page._handle_prepare_outcome(  # noqa: SLF001
+        WorkerOutcome(kind="prepare", ok=True, payload={"result": prepared})
+    )
+    assert page.progress_bar.value() == 100
+
+    monkeypatch.setattr(QMessageBox, "warning", lambda *args, **kwargs: None)
+    page._set_busy(True)  # noqa: SLF001
+    assert not page.cancel_button.isHidden() and page.cancel_button.isEnabled()
+    page._cancel_task()  # noqa: SLF001
+    page._on_outcome(  # noqa: SLF001
+        WorkerOutcome(kind="prepare", ok=False, cancelled=True, error="cancelled")
+    )
+    assert not page._busy  # noqa: SLF001
+    assert page.cancel_button.isHidden()
+    assert page.prepare_button.isEnabled()
+    page.close()
+
+
+def test_inspect_page_cancel_stops_running_task(qapp, tmp_path):
+    from heightpipe.gui.pages.inspect_page import InspectPage
+
+    state = WizardState()
+    state.inspection = _inspection_3200(tmp_path)
+    page = InspectPage(state)
+    outcomes: list[WorkerOutcome] = []
+    page.controller.finished.connect(outcomes.append)
+
+    def slow_task(report, cancel):
+        deadline = time.perf_counter() + 5.0
+        while not cancel.is_cancelled and time.perf_counter() < deadline:
+            report(ProgressEvent("prepare", 1, 100, "working copy 1/100: a.tif"))
+            time.sleep(0.01)
+        return WorkerOutcome(kind="prepare", ok=False, cancelled=True, error="cancelled")
+
+    page._set_busy(True)  # noqa: SLF001
+    page.controller.start(slow_task, "prepare")
+    assert _pump_until(qapp, lambda: page.progress_bar.value() > 0)
+    started = time.perf_counter()
+    page._cancel_task()  # noqa: SLF001
+    assert _pump_until(qapp, lambda: len(outcomes) == 1, timeout_s=2.0)
+    assert time.perf_counter() - started < 2.0
+    qapp.processEvents()
+    assert outcomes[0].cancelled and not page._busy  # noqa: SLF001
+    page.close()
+
+
+def test_task_controller_watchdog_delivers_error_once_when_thread_ends(qapp, monkeypatch):
+    import heightpipe.gui.workers as workers_mod
+
+    outcome = WorkerOutcome(kind="x", ok=True)
+    monkeypatch.setattr(workers_mod._TaskWorker, "run", lambda self: None)
+    controller = TaskController()
+    outcomes: list[WorkerOutcome] = []
+    controller.finished.connect(outcomes.append)
+    controller.start(lambda report, cancel: outcome, "prepare")
+    assert controller._thread is not None  # noqa: SLF001
+    controller._thread.quit()  # noqa: SLF001 - worker ends without emitting finished
+    assert _pump_until(qapp, lambda: len(outcomes) == 1)
+    assert outcomes[0].ok is False and outcomes[0].kind == "prepare"
+    assert "without delivering a result" in (outcomes[0].error or "")
+    assert not controller.is_running
+    # Late/duplicate completion calls must not deliver a second outcome.
+    controller._on_finished(outcome)  # noqa: SLF001
+    qapp.processEvents()
+    assert len(outcomes) == 1

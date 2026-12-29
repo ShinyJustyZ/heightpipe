@@ -164,8 +164,11 @@ def test_prepare_emits_progress_and_honours_cancel(make_geotiff, tmp_path):
     _grid_source(make_geotiff, tmp_path)
     events = []
     result = prepare_dataset(tmp_path / "src", tmp_path / "work", progress=events.append)
-    assert events[-1].stage == "prepare" and events[-1].done == 6 and events[-1].total == 6
+    assert events[-1].stage == "prepare"
+    assert events[-1].done == events[-1].total and events[-1].total > 6
     assert events[-1].message == "prepare complete"
+    prepare_events = [event for event in events if event.stage == "prepare"]
+    assert all(b.done >= a.done for a, b in zip(prepare_events, prepare_events[1:], strict=False))
     assert result.name == "src"
 
     token = CancelToken()

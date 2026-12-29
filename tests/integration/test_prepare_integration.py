@@ -5,6 +5,8 @@ import importlib.util
 import numpy as np
 import pytest
 
+from heightpipe.core.errors import CancelledError
+from heightpipe.core.events import CancelToken
 from heightpipe.geo.footprint import extent_from_geotransform, tile_range_for_mercator_bounds
 from heightpipe.geo.gdal_env import get_gdal
 from heightpipe.geo.inspect import inspect_raster
@@ -75,3 +77,28 @@ def test_prepare_end_to_end_produces_3857_vrt_bounds_and_zoom(make_geotiff, tmp_
     after = {p.name: p.read_bytes() for p in source_dir.iterdir()}
     assert after == before, "source folder must not be modified by prepare"
     assert (work / "dem" / ".heightpipe_work").is_file()
+
+
+def test_prepare_cancel_stops_inside_per_file_loop(make_geotiff, tmp_path):
+    source = tmp_path / "source"
+    for index in range(4):
+        make_geotiff(
+            source / f"tile_{index}.tif",
+            np.arange(100, 200, dtype="float32").reshape(10, 10) + index,
+            epsg=4326,
+            nodata=-9999.0,
+            geotransform=(11.8 + index * 0.01, 0.01, 0.0, 57.8, 0.0, -0.01),
+        )
+    token = CancelToken()
+    events = []
+
+    def on_progress(event):
+        events.append(event)
+        if event.message.startswith("working copy 2/"):
+            token.cancel()
+
+    work = tmp_path / "work"
+    with pytest.raises(CancelledError):
+        prepare_dataset(source, work, name="cancel", progress=on_progress, cancel_token=token)
+    assert events and any(event.message.startswith("working copy ") for event in events)
+    assert not (work / "dataset.json").exists()

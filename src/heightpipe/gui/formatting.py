@@ -177,9 +177,11 @@ def summarize_inspection(inspection: InputInspection) -> str:
     return "\n".join(lines)
 
 
-def inspection_file_rows(inspection: InputInspection) -> list[tuple[str, str, str]]:
-    """Rows (file, details, issues) for the inspect page's files table."""
-    rows: list[tuple[str, str, str]] = []
+SUMMARY_LIST_CAP = 20
+MAX_FULL_DETAIL_LINES = 2000
+
+
+def _inspection_row_iter(inspection: InputInspection):
     if inspection.raster is not None:
         for info in inspection.raster.files:
             issues: list[str] = []
@@ -195,7 +197,7 @@ def inspection_file_rows(inspection: InputInspection) -> list[tuple[str, str, st
                 f"{info.pixel_size_x:g}×{info.pixel_size_y:g} px · EPSG:{info.epsg} · "
                 f"NoData:{nodata}"
             )
-            rows.append((info.path.name, details, ", ".join(issues) or "OK"))
+            yield (info.path.name, details, ", ".join(issues) or "OK")
     if inspection.lidar is not None:
         for info in inspection.lidar.files:
             issues = []
@@ -212,7 +214,29 @@ def inspection_file_rows(inspection: InputInspection) -> list[tuple[str, str, st
                     f"{row['code']} {row['name']}: {row['count']}" for row in histogram.rows()
                 )
                 details += f" | classes: {classes}"
-            rows.append((info.path.name, details, ", ".join(issues) or "OK"))
+            yield (info.path.name, details, ", ".join(issues) or "OK")
+
+
+def inspection_file_rows(
+    inspection: InputInspection, *, limit: int | None = None
+) -> list[tuple[str, str, str]]:
+    """Rows (file, details, issues) for the inspect page's files table.
+
+    With `limit` set, at most `limit` rows are built and a final summary row
+    ("… and N more files") replaces the rest, keeping huge sources light.
+    """
+    rows: list[tuple[str, str, str]] = []
+    total = 0
+    if inspection.raster is not None:
+        total += len(inspection.raster.files)
+    if inspection.lidar is not None:
+        total += len(inspection.lidar.files)
+    shown = total if limit is None else min(total, max(0, int(limit)))
+    iterator = _inspection_row_iter(inspection)
+    for _ in range(shown):
+        rows.append(next(iterator))
+    if limit is not None and total > shown:
+        rows.append((f"… and {total - shown} more files", "", ""))
     return rows
 
 
@@ -230,29 +254,75 @@ def prepared_stats(result: PrepareResult) -> list[tuple[str, str]]:
     ]
 
 
-def summarize_prepared(result: PrepareResult) -> str:
-    """Quiet secondary details of a PrepareResult for the inspect page."""
+def _lidar_raster_line(raster: object) -> str:
+    if raster.min_z is not None and raster.max_z is not None:
+        z_text = f"{raster.min_z:g}..{raster.max_z:g} m"
+    else:
+        z_text = "empty"
+    return (
+        f"  {raster.path.name}: {raster.spec.width}×{raster.spec.height} cells, "
+        f"filled {raster.filled_cells}, z {z_text}"
+    )
+
+
+def _prepared_header(result: PrepareResult) -> list[str]:
+    """First two lines shared by the summary and the full-details dialog."""
     lines = [f"Bounds (WGS84): {result.bounds.format_bounds_txt()}"]
     applied = [f"{name}: {count}" for name, count in result.fixes.items() if count]
     lines.append(
         "Fixes applied to working copies: " + (", ".join(applied) if applied else "none needed")
     )
+    return lines
+
+
+def summarize_prepared(result: PrepareResult) -> str:
+    """Quiet secondary details of a PrepareResult for the inspect page (capped lists)."""
+    lines = _prepared_header(result)
     if result.lidar_rasters:
         lines.append(
             f"LiDAR DEM rasters: {len(result.lidar_rasters)} from {len(result.lidar_files)} file(s)"
         )
-        for raster in result.lidar_rasters:
-            if raster.min_z is not None and raster.max_z is not None:
-                z_text = f"{raster.min_z:g}..{raster.max_z:g} m"
-            else:
-                z_text = "empty"
-            lines.append(
-                f"  {raster.path.name}: {raster.spec.width}×{raster.spec.height} cells, "
-                f"filled {raster.filled_cells}, z {z_text}"
-            )
-    for warning in result.warnings:
-        lines.append(f"Warning: {warning}")
+        for raster in result.lidar_rasters[:SUMMARY_LIST_CAP]:
+            lines.append(_lidar_raster_line(raster))
+        if len(result.lidar_rasters) > SUMMARY_LIST_CAP:
+            lines.append(f"  … and {len(result.lidar_rasters) - SUMMARY_LIST_CAP} more")
+    if result.warnings:
+        for warning in result.warnings[:SUMMARY_LIST_CAP]:
+            lines.append(f"Warning: {warning}")
+        if len(result.warnings) > SUMMARY_LIST_CAP:
+            lines.append(f"  … and {len(result.warnings) - SUMMARY_LIST_CAP} more warnings")
     lines.append(f"Working folder: {result.work_dir}")
+    return "\n".join(lines)
+
+
+def prepared_details_truncated(result: PrepareResult) -> bool:
+    """True when summarize_prepared caps the LiDAR DEM or warning list."""
+    return len(result.lidar_rasters) > SUMMARY_LIST_CAP or len(result.warnings) > SUMMARY_LIST_CAP
+
+
+def _prepared_full_lines(result: PrepareResult):
+    yield from _prepared_header(result)
+    if result.lidar_rasters:
+        yield (
+            f"LiDAR DEM rasters: {len(result.lidar_rasters)} from {len(result.lidar_files)} file(s)"
+        )
+        for raster in result.lidar_rasters:
+            yield _lidar_raster_line(raster)
+    for warning in result.warnings:
+        yield f"Warning: {warning}"
+    yield f"Working folder: {result.work_dir}"
+
+
+def prepared_details_text(result: PrepareResult, max_lines: int = MAX_FULL_DETAIL_LINES) -> str:
+    """Full detail list capped to `max_lines`; meant for a read-only dialog/log."""
+    iterator = _prepared_full_lines(result)
+    lines: list[str] = []
+    for line in iterator:
+        if len(lines) >= max_lines:
+            remaining = 1 + sum(1 for _ in iterator)
+            lines.append(f"… and {remaining} more line(s)")
+            break
+        lines.append(line)
     return "\n".join(lines)
 
 

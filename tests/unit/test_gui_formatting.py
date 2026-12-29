@@ -11,6 +11,8 @@ from heightpipe.gui.formatting import (
     inspection_file_rows,
     inspection_takeaway,
     plan_estimate_stats,
+    prepared_details_text,
+    prepared_details_truncated,
     prepared_stats,
     run_result_stats,
     summarize_inspection,
@@ -349,3 +351,65 @@ def test_plan_and_resolution_helpers():
     assert stats[1] == ("80 × 69", "Tile grid")
     assert stats[2] == ("1.23 m", "Per pixel")
     assert stats[3][1] == "Estimated size (PNG)"
+
+
+def test_inspection_file_rows_cap_adds_summary_row(tmp_path):
+    base = _raster_info(tmp_path, epsg=25833, nodata=-9999.0, flipped=False)
+    files = tuple(
+        RasterInfo(**{**base.__dict__, "path": tmp_path / f"dem_{index:04d}.tif"})
+        for index in range(3200)
+    )
+    dataset = DatasetInspection(
+        source_dir=tmp_path,
+        files=files,
+        common_epsg=25833,
+        crs_consistent=True,
+        has_missing_crs=False,
+        resolution=1.0,
+        extent=(0.0, 0.0, 16.0, 16.0),
+        min_value=0.0,
+        max_value=10.0,
+    )
+    inspection = InputInspection(source_dir=tmp_path, raster=dataset, lidar=None)
+    assert len(inspection_file_rows(inspection)) == 3200
+    rows = inspection_file_rows(inspection, limit=200)
+    assert len(rows) == 201
+    assert rows[-1][0] == "… and 3000 more files"
+    assert rows[0][0] == "dem_0000.tif"
+
+
+def test_summarize_prepared_caps_lidar_and_warnings_but_details_has_more(tmp_path):
+    bounds = SimpleNamespace(format_bounds_txt=lambda: "minX: 1.0, minZ: 2.0, maxX: 3.0, maxZ: 4.0")
+    rasters = tuple(
+        SimpleNamespace(
+            path=Path(f"{index:04d}_cloud.tif"),
+            spec=SimpleNamespace(width=24, height=24),
+            filled_cells=576,
+            min_z=100.0,
+            max_z=117.25,
+        )
+        for index in range(45)
+    )
+    warnings = tuple(f"warning {index}" for index in range(60))
+    prepared = SimpleNamespace(
+        bounds=bounds,
+        suggested_zoom=16,
+        resolution_m=1.234,
+        elevation=SimpleNamespace(min_value=100, max_value=120),
+        fixes={"projection": 1},
+        lidar_rasters=rasters,
+        lidar_files=tuple(object() for _ in range(45)),
+        warnings=warnings,
+        work_dir=tmp_path / "work",
+    )
+    text = summarize_prepared(prepared)
+    assert text.count("cells, filled 576") == 20
+    assert "… and 25 more" in text
+    assert text.count("Warning: ") == 20
+    assert "… and 40 more warnings" in text
+    assert prepared_details_truncated(prepared)
+    detail = prepared_details_text(prepared)
+    assert detail.count("cells, filled 576") == 45
+    assert detail.count("Warning: ") == 60
+    capped = prepared_details_text(prepared, max_lines=12).splitlines()
+    assert len(capped) <= 13 and "more line(s)" in capped[-1]

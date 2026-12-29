@@ -11,6 +11,7 @@ import numpy as np
 
 from heightpipe.config.defaults import DEFAULT_ASPRS_GROUND_CODE
 from heightpipe.core.errors import LidarError
+from heightpipe.core.events import CancelToken
 from heightpipe.lidar.discover import DEFAULT_CHUNK_SIZE, iter_las_chunks
 from heightpipe.lidar.points import (
     PointChunk,
@@ -106,11 +107,16 @@ class ClassificationHistogram:
 
 
 def classification_histogram(
-    path: Path | str, *, chunk_size: int = DEFAULT_CHUNK_SIZE
+    path: Path | str,
+    *,
+    chunk_size: int = DEFAULT_CHUNK_SIZE,
+    cancel_token: CancelToken | None = None,
 ) -> ClassificationHistogram:
     """Read classification codes chunk by chunk and return their histogram."""
     totals = np.zeros(MAX_CLASS_CODE + 1, dtype=np.int64)
     for chunk in iter_las_chunks(path, chunk_size=chunk_size):
+        if cancel_token is not None:
+            cancel_token.raise_if_cancelled()
         codes = np.asarray(chunk.classification).ravel().astype(np.int64)
         if codes.size:
             totals += np.bincount(codes, minlength=MAX_CLASS_CODE + 1)

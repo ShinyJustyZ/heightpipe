@@ -10,6 +10,7 @@ from typing import Any
 
 from heightpipe.config.defaults import RASTER_EXTENSIONS
 from heightpipe.core.errors import GeoError
+from heightpipe.core.events import CancelToken, ProgressCallback, emit_progress
 from heightpipe.geo import crs
 from heightpipe.geo.footprint import extent_from_geotransform
 from heightpipe.geo.gdal_env import get_gdal
@@ -163,12 +164,23 @@ def inspect_rasters(
     *,
     source_dir: Path | str | None = None,
     compute_stats: bool = True,
+    progress: ProgressCallback | None = None,
+    cancel_token: CancelToken | None = None,
+    stage: str = "inspect",
 ) -> DatasetInspection:
     """Inspect explicit raster paths and aggregate them into a DatasetInspection."""
     path_list = [Path(p) for p in paths]
     if not path_list:
         raise GeoError("no raster files to inspect")
-    files = tuple(inspect_raster(p, compute_stats=compute_stats) for p in path_list)
+    total = len(path_list)
+    files_list: list[RasterInfo] = []
+    for index, path in enumerate(path_list):
+        if cancel_token is not None:
+            cancel_token.raise_if_cancelled()
+        emit_progress(progress, stage, index, total, f"inspecting {path.name}")
+        files_list.append(inspect_raster(path, compute_stats=compute_stats))
+    emit_progress(progress, stage, total, total, f"inspected {total} raster file(s)")
+    files = tuple(files_list)
     crs_keys = {(info.crs_present, info.epsg) for info in files}
     epsg_values = {info.epsg for info in files if info.crs_present and info.epsg is not None}
     common_epsg = next(iter(epsg_values)) if len(epsg_values) == 1 else None
@@ -201,10 +213,26 @@ def inspect_rasters(
     )
 
 
-def inspect_source(source_dir: Path | str, *, compute_stats: bool = True) -> DatasetInspection:
+def inspect_source(
+    source_dir: Path | str,
+    *,
+    compute_stats: bool = True,
+    progress: ProgressCallback | None = None,
+    cancel_token: CancelToken | None = None,
+    stage: str = "inspect",
+) -> DatasetInspection:
     """Discover and inspect all rasters in source_dir and aggregate the results."""
+    if cancel_token is not None:
+        cancel_token.raise_if_cancelled()
     root = Path(source_dir)
     paths = discover_rasters(root)
     if not paths:
         raise GeoError(f"no raster files (.tif/.tiff/.img) found in {root}")
-    return inspect_rasters(paths, source_dir=root, compute_stats=compute_stats)
+    return inspect_rasters(
+        paths,
+        source_dir=root,
+        compute_stats=compute_stats,
+        progress=progress,
+        cancel_token=cancel_token,
+        stage=stage,
+    )
