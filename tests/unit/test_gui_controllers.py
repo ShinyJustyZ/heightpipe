@@ -30,6 +30,8 @@ from heightpipe.gui.controllers.verify_controller import (
     bounds_display_text,
     build_browser_rows,
     filter_browser_rows,
+    format_browser_count,
+    format_detail_note,
     format_report_summary,
     ok_tile_count,
     report_stats,
@@ -221,6 +223,14 @@ def test_verify_controller_browser_rows_filters_and_summary():
         ("25.0%", "NoData area"),
     ]
     assert bounds_display_text(report, _plan()) == report.bounds_text
+    assert "Report detail: Issues only" in summary
+    note = format_detail_note(report)
+    assert "Verify report detail setting: Issues only" in note
+    assert "Counted in the summary and map: 3 OK tiles" in note
+    assert "Change it in Settings (Ctrl+,)" in note
+    assert "Showing 0 stored report records" in format_browser_count(report, 0, 0)
+    assert "3 OK tiles" in format_browser_count(report, 0, 0)
+    assert "Showing 1 of 3 stored report records" in format_browser_count(report, 1, 3)
     assert bounds_display_text(
         VerifyReport(
             ok=True,

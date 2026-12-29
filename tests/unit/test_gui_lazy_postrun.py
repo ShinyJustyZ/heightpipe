@@ -227,6 +227,8 @@ def test_verify_page_builds_rows_once_and_virtualizes_50k(qapp, monkeypatch, tmp
         elapsed = time.perf_counter() - started
         assert elapsed < 0.25, f"50k report handling blocked GUI thread for {elapsed:.2f}s"
         assert row_calls == {"page": 1, "map": 0}
+        assert "Verify report detail setting: Full record list" in page.detail_note.text()
+        assert "Counted in the summary and map: 50,000 OK tiles" in page.detail_note.text()
         assert page.table_model.rowCount() == 50_000
         assert page.table_model.text_at(0, 1) == "OK"
         page.filter_combo.setCurrentIndex(page.filter_combo.findData("issues"))

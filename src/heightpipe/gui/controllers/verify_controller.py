@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from heightpipe.config import defaults
 from heightpipe.config.settings import Settings, qet1_available
 from heightpipe.core.errors import CancelledError, HeightPipeError
 from heightpipe.core.events import CancelToken, ProgressCallback
@@ -34,14 +35,23 @@ SORT_COLUMNS = (
 )
 
 BROWSER_FILTERS = (
-    ("all", "All tile records"),
-    ("ok", "OK tiles only"),
-    ("issues", "Issues only"),
-    ("corrupt", "Corrupt tiles"),
-    ("missing", "Missing tiles"),
-    ("skipped_empty", "Skipped empty tiles"),
+    ("all", "All stored report records"),
+    ("ok", "OK tile records (if kept)"),
+    ("issues", "Issue records only"),
+    ("corrupt", "Corrupt records"),
+    ("missing", "Missing records"),
+    ("skipped_empty", "Skipped empty records"),
     ("error", f"Source error > {ERROR_FILTER_THRESHOLD:g} m"),
 )
+DETAIL_LABELS = {
+    "issues": "Issues only (default)",
+    "sample": "Issues + OK tile sample",
+    "full": "Full record list",
+}
+DETAIL_LIMITS = {
+    "issues": defaults.VERIFY_MAX_TILE_RECORDS,
+    "sample": defaults.VERIFY_OK_SAMPLE_RECORDS,
+}
 
 
 @dataclass(frozen=True)
@@ -259,9 +269,11 @@ def report_stats(report: VerifyReport) -> list[tuple[str, str]]:
 
 def format_report_summary(report: VerifyReport, plan: Any | None = None) -> str:
     """Readable multi-line verification details for the verify page (muted under the chips)."""
+    detail_label = DETAIL_LABELS.get(report.detail or "issues", report.detail)
     lines = [
         f"Verification: {'OK' if report.ok else 'FAILED'}  ·  "
-        f"Format: {report.format_name.upper()}  ·  Zoom: {report.zoom}",
+        f"Format: {report.format_name.upper()}  ·  Zoom: {report.zoom}  ·  "
+        f"Report detail: {detail_label}",
         f"Dataset: {report.dataset_dir}",
         f"Tiles expected {report.expected_tiles}, actual {report.actual_tiles}, "
         f"OK {ok_tile_count(report)}, skipped empty {report.skipped_empty}",
@@ -289,6 +301,55 @@ def format_report_summary(report: VerifyReport, plan: Any | None = None) -> str:
     return "\n".join(lines)
 
 
+def format_detail_note(report: VerifyReport) -> str:
+    """Explain that table rows depend on Settings -> Verify report detail (and show counts)."""
+    mode = report.detail or "issues"
+    label = DETAIL_LABELS.get(mode, mode)
+    ok_count = ok_tile_count(report)
+    ok_records = sum(1 for tile in report.tiles if tile.status == "ok")
+    other_records = len(report.tiles) - ok_records
+    counted = (
+        f"Counted in the summary and map: {ok_count:,} OK tiles · "
+        f"{report.issue_count:,} issues · {report.skipped_empty:,} skipped empty. "
+        f"Stored as table rows: {len(report.tiles):,} records "
+        f"({ok_records:,} OK, {other_records:,} issue/skipped)."
+    )
+    if mode == "full":
+        explanation = "Every decoded tile is stored as a table row."
+    elif mode == "sample":
+        explanation = (
+            f"Up to {DETAIL_LIMITS['sample']} OK tile records are stored for the table "
+            "(plus issue and skipped-empty records); all OK tiles are still counted in the "
+            "summary and map."
+        )
+    else:
+        explanation = (
+            "OK tiles are counted in the summary and map but are not stored as table rows "
+            "in Issues only mode; only issue and skipped-empty records are kept."
+        )
+    return (
+        f"Verify report detail setting: {label}. {explanation}\n{counted}\n"
+        "Change it in Settings (Ctrl+,) → Verify report detail, then click "
+        '"Run verification again".'
+    )
+
+
+def format_browser_count(report: VerifyReport | None, shown: int, stored: int) -> str:
+    """Table counter that distinguishes stored rows from all OK tiles counted in the report."""
+    if report is None:
+        return "No report yet."
+    ok_count = ok_tile_count(report)
+    if stored == 0:
+        return (
+            f"Showing 0 stored report records · {ok_count:,} OK tiles are still counted "
+            "in the summary and map"
+        )
+    return (
+        f"Showing {shown} of {stored} stored report records · "
+        f"{ok_count:,} OK tiles counted in the summary and map"
+    )
+
+
 def bounds_display_text(report: VerifyReport | None, plan: Any | None = None) -> str:
     """Return the bounds line to display/copy (prefer the file contents, else plan bounds)."""
     if report is not None and report.bounds_text:
@@ -301,6 +362,7 @@ def bounds_display_text(report: VerifyReport | None, plan: Any | None = None) ->
 __all__ = [
     "BROWSER_FILTERS",
     "ERROR_FILTER_THRESHOLD",
+    "DETAIL_LABELS",
     "ISSUE_STATUSES",
     "SORT_COLUMNS",
     "STATUS_SORT_ORDER",
@@ -309,6 +371,8 @@ __all__ = [
     "bounds_display_text",
     "build_browser_rows",
     "filter_browser_rows",
+    "format_browser_count",
+    "format_detail_note",
     "format_report_summary",
     "ok_tile_count",
     "report_stats",

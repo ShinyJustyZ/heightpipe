@@ -29,6 +29,8 @@ from heightpipe.gui.controllers.verify_controller import (
     bounds_display_text,
     build_browser_rows,
     filter_browser_rows,
+    format_browser_count,
+    format_detail_note,
     format_report_summary,
     report_stats,
     sort_browser_rows,
@@ -84,8 +86,9 @@ class VerifyPage(WizardPage):
         layout.addWidget(title)
         intro = QLabel(
             "Checks the output layout, bounds.txt, expected/missing/corrupt tiles and every "
-            "decoded tile's NoData and source error. Browse per-tile records below and copy "
-            "bounds.txt for Terra++ / TerraPlusMinus."
+            "decoded tile's NoData and source error. The table below lists the report records "
+            "stored by the Settings → Verify report detail option; copy bounds.txt for "
+            "Terra++ / TerraPlusMinus."
         )
         intro.setWordWrap(True)
         intro.setObjectName("pageIntro")
@@ -147,13 +150,21 @@ class VerifyPage(WizardPage):
 
         browser_group = QGroupBox("Per-tile error browser")
         browser_layout = QVBoxLayout(browser_group)
+        self.detail_note = QLabel(
+            "Table rows depend on Settings → Verify report detail. Summary counts and the map "
+            "always include every tile."
+        )
+        self.detail_note.setObjectName("detailLabel")
+        self.detail_note.setWordWrap(True)
+        self.detail_note.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        browser_layout.addWidget(self.detail_note)
         filter_row = QHBoxLayout()
         filter_row.addWidget(QLabel("Show:"))
         self.filter_combo = QComboBox()
         for key, label in BROWSER_FILTERS:
             self.filter_combo.addItem(label, key)
         self.filter_combo.currentIndexChanged.connect(self._apply_filter)
-        self.count_label = QLabel("No tile records yet.")
+        self.count_label = QLabel("No report yet.")
         self.count_label.setObjectName("hintLabel")
         filter_row.addWidget(self.filter_combo)
         filter_row.addWidget(self.count_label, 1)
@@ -181,9 +192,10 @@ class VerifyPage(WizardPage):
         self.table.selectionModel().selectionChanged.connect(self._on_row_selected)
         browser_layout.addWidget(self.table)
         sort_hint = QLabel(
-            "Click a column header to sort (Status ascending lists OK tiles first; click again "
-            "to reverse). Use the filter to show only OK tiles. Selecting a row highlights the "
-            "tile on the map; clicking a tile selects its row."
+            "Rows are stored report records controlled by Settings → Verify report detail, not "
+            "always every tile. Click a column header to sort (Status ascending lists OK "
+            "records first; click again to reverse). Selecting a row highlights the tile on "
+            "the map; clicking a tile selects its row when that tile is stored in the table."
         )
         sort_hint.setObjectName("hintLabel")
         sort_hint.setWordWrap(True)
@@ -251,8 +263,12 @@ class VerifyPage(WizardPage):
                 )
             self.report_stats.clear()
             self.summary_label.setText(message)
+            self.detail_note.setText(
+                "Table rows depend on Settings → Verify report detail. Run verification to "
+                "build a report."
+            )
             self.table_model.set_rows([])
-            self.count_label.setText("No tile records yet.")
+            self.count_label.setText("No report yet.")
             self.row_detail_label.setText("")
             self.copied_label.setVisible(False)
             self.map_view.set_model(None)
@@ -282,6 +298,7 @@ class VerifyPage(WizardPage):
         self._sync_precision_column(report)
         self.report_stats.set_stats(report_stats(report))
         self.summary_label.setText(format_report_summary(report, None))
+        self.detail_note.setText(format_detail_note(report))
         self.copied_label.setVisible(False)
         if not self.controller.is_running:
             if report.ok:
@@ -331,7 +348,7 @@ class VerifyPage(WizardPage):
         rows = filter_browser_rows(self._rows, key)
         rows = sort_browser_rows(rows, self._sort_column, descending=self._sort_descending)
         self._displayed_rows = rows
-        self.count_label.setText(f"Showing {len(rows)} of {len(self._rows)} tile records")
+        self.count_label.setText(format_browser_count(self._report, len(rows), len(self._rows)))
         self.table_model.set_rows(rows)
         self.row_detail_label.setText("Select a tile row to inspect its full path and reason.")
         self.map_view.set_selected(None)
