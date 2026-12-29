@@ -74,6 +74,8 @@ DEFAULT_CSF_SCENE = "SLOPE"
 DEFAULT_CSF_CLOTH_RESOLUTION = 0.5
 DEFAULT_CSF_CLASS_THRESHOLD = 0.5
 DEFAULT_LIDAR_ENGINE = "laspy"
+# Memory guard for the in-memory LiDAR grid accumulator (min = 8 B/cell, avg = 16 B/cell).
+LIDAR_MAX_GRID_MEMORY_BYTES = 512 * 1024 * 1024
 
 # Rough per-tile size heuristics for the GUI size estimate before tiling.
 ESTIMATED_TILE_BYTES = {"png": 28000, "qet1": 9000}

@@ -12,6 +12,13 @@ from heightpipe.geo.crs import wkt_for_epsg
 from heightpipe.geo.gdal_env import get_gdal
 from heightpipe.lidar.grid import GridSpec, RasterGrid, RasterizeResult
 
+_BLOCK_TARGET_PIXELS = 1_048_576
+
+
+def _block_rows(width: int, height: int) -> int:
+    width = max(1, int(width))
+    return max(1, min(int(height), _BLOCK_TARGET_PIXELS // width))
+
 
 def write_geotiff(path: Path | str, grid: RasterGrid, *, epsg: int | None = None) -> Path:
     """Atomically write a RasterGrid as a single-band float32 GeoTIFF."""
@@ -52,63 +59,114 @@ def write_geotiff(path: Path | str, grid: RasterGrid, *, epsg: int | None = None
     return target
 
 
-def read_geotiff_grid(
-    path: Path | str, *, nodata: float = -32768.0, cell_stat: str = "min"
-) -> RasterGrid:
-    """Read a single-band GeoTIFF back into a RasterGrid."""
-    source = Path(path)
+def _open_geotiff(path: Path | str):
     gdal = get_gdal()
+    source = Path(path)
     try:
         ds = gdal.Open(str(source), gdal.GA_ReadOnly)
     except RuntimeError as exc:
         raise LidarError(f"cannot open DEM GeoTIFF {source}: {exc}") from exc
     if ds is None:
         raise LidarError(f"cannot open DEM GeoTIFF {source}")
-    try:
-        gt = ds.GetGeoTransform(can_return_null=True)
-        if gt is None:
-            raise LidarError(f"DEM GeoTIFF {source} has no geotransform")
-        band = ds.GetRasterBand(1)
-        data = np.asarray(band.ReadAsArray(buf_type=gdal.GDT_Float32), dtype=np.float32).reshape(
-            ds.RasterYSize, ds.RasterXSize
-        )
-        band_nodata = band.GetNoDataValue()
-    except RuntimeError as exc:
-        raise LidarError(f"failed reading DEM GeoTIFF {source}: {exc}") from exc
-    finally:
-        ds = None
+    return gdal, source, ds
+
+
+def _open_grid_meta(ds, band, source: Path, fallback_nodata: float) -> tuple[GridSpec, float]:
+    gt = ds.GetGeoTransform(can_return_null=True)
+    if gt is None:
+        raise LidarError(f"DEM GeoTIFF {source} has no geotransform")
+    band_nodata = band.GetNoDataValue()
+    effective_nodata = float(band_nodata) if band_nodata is not None else float(fallback_nodata)
     spec = GridSpec(
         origin_x=float(gt[0]),
         origin_y=float(gt[3]),
         grid_step=abs(float(gt[1])),
-        width=int(data.shape[1]),
-        height=int(data.shape[0]),
+        width=int(ds.RasterXSize),
+        height=int(ds.RasterYSize),
     )
-    effective_nodata = float(band_nodata) if band_nodata is not None else float(nodata)
-    valid = np.isfinite(data) & (data != effective_nodata)
+    return spec, effective_nodata
+
+
+def _valid_values(block: np.ndarray, nodata: float) -> tuple[int, float | None, float | None]:
+    valid = np.isfinite(block) & (block != np.float32(nodata))
+    count = int(np.count_nonzero(valid))
+    if count == 0:
+        return 0, None, None
+    values = block[valid]
+    return count, float(values.min()), float(values.max())
+
+
+def read_geotiff_grid(
+    path: Path | str, *, nodata: float = -32768.0, cell_stat: str = "min"
+) -> RasterGrid:
+    """Read a single-band GeoTIFF into a RasterGrid using bounded windowed reads."""
+    gdal, source, ds = _open_geotiff(path)
+    try:
+        band = ds.GetRasterBand(1)
+        spec, effective_nodata = _open_grid_meta(ds, band, source, nodata)
+        data = np.empty((spec.height, spec.width), dtype=np.float32)
+        filled = 0
+        rows_per_block = _block_rows(spec.width, spec.height)
+        for row in range(0, spec.height, rows_per_block):
+            rows = min(rows_per_block, spec.height - row)
+            try:
+                block = np.asarray(
+                    band.ReadAsArray(0, row, spec.width, rows, buf_type=gdal.GDT_Float32),
+                    dtype=np.float32,
+                ).reshape(rows, spec.width)
+            except RuntimeError as exc:
+                raise LidarError(f"failed reading DEM GeoTIFF {source}: {exc}") from exc
+            count, _low, _high = _valid_values(block, effective_nodata)
+            filled += count
+            data[row : row + rows, :] = block
+    finally:
+        ds = None
     return RasterGrid(
         data=data,
         spec=spec,
         nodata=effective_nodata,
         cell_stat=cell_stat,
         point_count=0,
-        filled_cells=int(valid.sum()),
+        filled_cells=filled,
     )
 
 
 def describe_geotiff(
     path: Path | str, *, nodata: float = -32768.0, cell_stat: str = "min"
 ) -> RasterizeResult:
-    """Build a RasterizeResult summary for an external engine's GeoTIFF output."""
-    grid = read_geotiff_grid(path, nodata=nodata, cell_stat=cell_stat)
-    low_high = grid.value_range()
+    """Summarize an external engine's GeoTIFF by windowed reads (never loads the whole grid)."""
+    gdal, source, ds = _open_geotiff(path)
+    try:
+        band = ds.GetRasterBand(1)
+        spec, effective_nodata = _open_grid_meta(ds, band, source, nodata)
+        filled = 0
+        low: float | None = None
+        high: float | None = None
+        rows_per_block = _block_rows(spec.width, spec.height)
+        for row in range(0, spec.height, rows_per_block):
+            rows = min(rows_per_block, spec.height - row)
+            try:
+                block = np.asarray(
+                    band.ReadAsArray(0, row, spec.width, rows, buf_type=gdal.GDT_Float32),
+                    dtype=np.float32,
+                ).reshape(rows, spec.width)
+            except RuntimeError as exc:
+                raise LidarError(f"failed reading DEM GeoTIFF {source}: {exc}") from exc
+            count, block_low, block_high = _valid_values(block, effective_nodata)
+            filled += count
+            if count:
+                assert block_low is not None and block_high is not None
+                low = block_low if low is None else min(low, block_low)
+                high = block_high if high is None else max(high, block_high)
+    finally:
+        ds = None
     return RasterizeResult(
-        path=Path(path),
-        spec=grid.spec,
-        nodata=grid.nodata,
+        path=source,
+        spec=spec,
+        nodata=effective_nodata,
         cell_stat=cell_stat,
         point_count=0,
-        filled_cells=grid.filled_cells,
-        min_z=low_high[0] if low_high else None,
-        max_z=low_high[1] if low_high else None,
+        filled_cells=filled,
+        min_z=low,
+        max_z=high,
     )

@@ -85,6 +85,27 @@ def test_cell_accumulator_rejects_unknown_stat():
         CellAccumulator(spec, "max")
 
 
+def test_lidar_grid_memory_guard_gives_actionable_error():
+    spec = grid_spec_for_bounds(0.0, 0.0, 100_000.0, 100_000.0, 1.0)
+    with pytest.raises(LidarError, match="--lidar-grid-step") as excinfo:
+        CellAccumulator(spec, "min")
+    message = str(excinfo.value)
+    assert "would need about" in message and "split" in message
+    with pytest.raises(LidarError, match="--lidar-grid-step"):
+        build_grid(
+            np.array([1.0]),
+            np.array([1.0]),
+            np.array([1.0]),
+            RasterizeParams(grid_step=1.0),
+            bounds=(0.0, 0.0, 100_000.0, 100_000.0),
+        )
+    small = grid_spec_for_bounds(0.0, 0.0, 16.0, 16.0, 1.0)
+    with pytest.raises(LidarError, match="budget"):
+        CellAccumulator(small, "min", memory_budget_bytes=128)
+    acc = CellAccumulator(small, "min", memory_budget_bytes=4096)
+    assert acc.point_count == 0
+
+
 def test_write_and_read_geotiff_roundtrip(tmp_path):
     grid = build_grid(
         np.array([500000.5, 500001.5]),
@@ -103,6 +124,34 @@ def test_write_and_read_geotiff_roundtrip(tmp_path):
     summary = describe_geotiff(target, nodata=-32768.0, cell_stat="min")
     assert summary.filled_cells == 2
     assert (summary.min_z, summary.max_z) == pytest.approx((10.0, 12.0))
+
+
+def test_describe_geotiff_uses_windowed_reads_not_full_grid_load(tmp_path, monkeypatch):
+    from heightpipe.lidar import geotiff
+
+    data = np.array([[10.0, 12.0], [7.5, -32768.0]], dtype=np.float32)
+    grid = build_grid(
+        np.array([0.5, 1.5, 0.5]),
+        np.array([1.5, 1.5, 0.5]),
+        np.array([10.0, 12.0, 7.5]),
+        RasterizeParams(grid_step=1.0),
+    )
+    target = write_geotiff(tmp_path / "external.tif", grid, epsg=25833)
+    assert grid.data.tolist() == data.tolist()
+    monkeypatch.setattr(geotiff, "_BLOCK_TARGET_PIXELS", 1, raising=True)
+
+    def fail_full_read(*_args, **_kwargs):
+        raise AssertionError("describe_geotiff must not load the whole grid")
+
+    monkeypatch.setattr(geotiff, "read_geotiff_grid", fail_full_read)
+    summary = describe_geotiff(target, nodata=-32768.0, cell_stat="min")
+    assert summary.filled_cells == 3
+    assert (summary.min_z, summary.max_z) == pytest.approx((7.5, 12.0))
+    assert summary.spec.width == 2 and summary.spec.height == 2
+    assert summary.spec.origin_x == pytest.approx(0.0)
+    loaded = read_geotiff_grid(target)
+    assert loaded.data.tolist() == data.tolist()
+    assert loaded.filled_cells == 3
 
 
 def test_rasterize_las_uses_only_selected_classes(make_las, tmp_path):

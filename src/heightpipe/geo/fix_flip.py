@@ -10,14 +10,16 @@ from heightpipe.geo.crs import copy_to_working_file
 from heightpipe.geo.gdal_env import get_gdal
 from heightpipe.geo.inspect import RasterInfo
 
+FLIP_CREATION_OPTIONS = ("TILED=YES", "COMPRESS=DEFLATE", "BIGTIFF=IF_SAFER")
+
 
 def needs_flip(info: RasterInfo) -> bool:
     """True when the raster's N-S pixel size is positive (image stored upside-down)."""
     return info.pixel_size_y > 0 or info.flipped
 
 
-def fix_flip(src: Path | str, dst: Path | str) -> Path:
-    """Write a north-up working copy of src at dst; the source raster is never modified."""
+def fix_flip(src: Path | str, dst: Path | str, *, src_srs_epsg: int | None = None) -> Path:
+    """Write a north-up compressed tiled working copy of src at dst; source is untouched."""
     source, target = Path(src), Path(dst)
     if source.resolve() == target.resolve():
         raise GeoError(
@@ -26,8 +28,16 @@ def fix_flip(src: Path | str, dst: Path | str) -> Path:
     target.parent.mkdir(parents=True, exist_ok=True)
     tmp = target.with_name(f".{target.stem}.flip.tif")
     gdal = get_gdal()
+    kwargs: dict = {
+        "format": "GTiff",
+        "creationOptions": list(FLIP_CREATION_OPTIONS),
+        "copyMetadata": True,
+    }
+    if src_srs_epsg is not None:
+        kwargs["srcSRS"] = f"EPSG:{int(src_srs_epsg)}"
     try:
-        result = gdal.Warp(str(tmp), str(source), format="GTiff")
+        options = gdal.WarpOptions(**kwargs)
+        result = gdal.Warp(str(tmp), str(source), options=options)
         if result is None:
             raise GeoError(f"failed to correct vertical flip for {source}: GDAL returned nothing")
         result.FlushCache()

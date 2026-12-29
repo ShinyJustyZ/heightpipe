@@ -112,6 +112,33 @@ def set_projection(src: Path | str, dst: Path | str, epsg: int) -> Path:
     return target
 
 
+def set_projection_vrt(src: Path | str, dst: Path | str, epsg: int) -> Path:
+    """Write a tiny VRT wrapper at dst that assigns EPSG without copying raster pixels."""
+    source, target = Path(src), Path(dst)
+    if source.resolve() == target.resolve():
+        raise GeoError(
+            f"refusing to modify the source raster in place: {source}; use a working copy"
+        )
+    wkt = wkt_for_epsg(epsg)
+    gdal = get_gdal()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp = target.with_name(f".{target.stem}.proj-vrt.vrt")
+    try:
+        options = gdal.TranslateOptions(format="VRT", outputSRS=wkt)
+        ds = gdal.Translate(str(tmp), str(source), options=options)
+        if ds is None:
+            raise GeoError(f"failed to create projection VRT {target} for {source}")
+        ds.FlushCache()
+        ds = None
+        os.replace(tmp, target)
+    except RuntimeError as exc:
+        tmp.unlink(missing_ok=True)
+        raise GeoError(
+            f"failed to assign EPSG:{epsg} via VRT for {source} ({target}): {exc}"
+        ) from exc
+    return target
+
+
 def transform_point(x: float, y: float, src_epsg: int, dst_epsg: int = 4326) -> tuple[float, float]:
     """Transform a single map coordinate between two EPSG codes (GIS x/y axis order)."""
     osr = get_osr()

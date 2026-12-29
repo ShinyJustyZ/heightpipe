@@ -14,6 +14,7 @@ from heightpipe.core.paths import dataset_dir, validate_dataset_name
 from heightpipe.lidar.options import LidarOptions
 from heightpipe.pipeline.bounds_out import write_bounds
 from heightpipe.pipeline.planning import check_plan_preflight
+from heightpipe.pipeline.prepare_resume import load_prepared_for_resume
 from heightpipe.pipeline.prepare_stage import PrepareResult, prepare_dataset
 from heightpipe.pipeline.verify_stage import VerifyReport, verify_dataset
 from heightpipe.tiling.plan import TilePlan, plan_tiles
@@ -118,19 +119,34 @@ def run_pipeline(
         work = (
             Path(work_dir) if work_dir is not None else default_work_dir(out, source, dataset_name)
         )
-        emit_progress(progress, STAGE_NAME, 0, 4, "prepare")
-        prepared_result = prepare_dataset(
-            source,
-            work,
-            name=dataset_name,
-            epsg=epsg,
-            nodata_value=nodata_value,
-            feet_to_metres=feet_to_metres,
-            zoom=zoom,
-            lidar_options=lidar_options,
-            progress=progress,
-            cancel_token=cancel_token,
-        )
+        reused = None
+        if resume:
+            reused = load_prepared_for_resume(
+                work,
+                source,
+                epsg=epsg,
+                nodata_value=nodata_value,
+                feet_to_metres=feet_to_metres,
+                zoom=zoom,
+                lidar_options=lidar_options,
+            )
+        if reused is not None:
+            prepared_result = reused
+            emit_progress(progress, STAGE_NAME, 1, 4, "resume — reusing prepared DEM")
+        else:
+            emit_progress(progress, STAGE_NAME, 0, 4, "prepare")
+            prepared_result = prepare_dataset(
+                source,
+                work,
+                name=dataset_name,
+                epsg=epsg,
+                nodata_value=nodata_value,
+                feet_to_metres=feet_to_metres,
+                zoom=zoom,
+                lidar_options=lidar_options,
+                progress=progress,
+                cancel_token=cancel_token,
+            )
     prepared = prepared_result
     plan = plan_tiles(prepared.bounds, prepared.zoom)
     out_dataset = dataset_dir(out, dataset_name)

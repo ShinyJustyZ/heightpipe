@@ -187,6 +187,7 @@ def run_tuning(
     external_runner: ExternalRunner | None = None,
     progress: ProgressCallback | None = None,
     cancel_token: CancelToken | None = None,
+    sample: PointSample | None = None,
 ) -> TuningResult:
     """Run every variant on a sample of the LiDAR file; external engines fail gracefully."""
     request.validate()
@@ -194,7 +195,8 @@ def run_tuning(
     effective_epsg = request.epsg if request.epsg is not None else info.epsg
     total_steps = len(request.variants) + 1
     emit_progress(progress, STAGE_NAME, 0, total_steps, "reading sample points")
-    sample = read_sample(request.source_path, request.area, max_points=request.max_points)
+    if sample is None:
+        sample = read_sample(request.source_path, request.area, max_points=request.max_points)
     if sample.point_count == 0:
         raise LidarError(
             f"no LiDAR points inside sample area {request.area.to_dict()} of {request.source_path}"

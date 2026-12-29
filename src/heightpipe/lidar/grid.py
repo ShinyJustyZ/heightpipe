@@ -9,10 +9,41 @@ from typing import Any
 
 import numpy as np
 
+from heightpipe.config import defaults
 from heightpipe.core.errors import LidarError
 from heightpipe.lidar.options import RasterizeParams
 
 _FILL_EPS = 1e-9
+CELL_BYTES = {"min": 8, "avg": 16}
+
+
+def estimated_grid_bytes(spec: GridSpec, cell_stat: str) -> int:
+    """Bytes needed for the dense accumulator arrays of spec."""
+    per_cell = CELL_BYTES.get(cell_stat, 16)
+    return int(spec.width) * int(spec.height) * per_cell
+
+
+def check_grid_budget(
+    spec: GridSpec, cell_stat: str, memory_budget_bytes: int | None = None
+) -> None:
+    """Raise an actionable LidarError before allocating an oversized dense grid."""
+    budget = (
+        defaults.LIDAR_MAX_GRID_MEMORY_BYTES
+        if memory_budget_bytes is None
+        else int(memory_budget_bytes)
+    )
+    required = estimated_grid_bytes(spec, cell_stat)
+    if required <= budget:
+        return
+    suggested = spec.grid_step * math.sqrt(required / max(budget, 1))
+    suggested = math.ceil(suggested * 10.0) / 10.0
+    raise LidarError(
+        f"LiDAR grid {spec.width} x {spec.height} cells at grid_step {spec.grid_step:g} "
+        f"would need about {required / (1024 * 1024):.0f} MB "
+        f"(budget {budget / (1024 * 1024):.0f} MB); increase the cell size "
+        f"(--lidar-grid-step, at least {suggested:g}) or split the LiDAR file into smaller "
+        "extents"
+    )
 
 
 @dataclass(frozen=True)
@@ -135,9 +166,16 @@ def grid_spec_for_bounds(
 class CellAccumulator:
     """Stream points into a fixed grid, keeping per-cell min or mean elevation."""
 
-    def __init__(self, spec: GridSpec, cell_stat: str) -> None:
+    def __init__(
+        self,
+        spec: GridSpec,
+        cell_stat: str,
+        *,
+        memory_budget_bytes: int | None = None,
+    ) -> None:
         if cell_stat not in ("min", "avg"):
             raise LidarError(f"cell_stat must be 'min' or 'avg', got {cell_stat!r}")
+        check_grid_budget(spec, cell_stat, memory_budget_bytes)
         self.spec = spec
         self.cell_stat = cell_stat
         cells = int(spec.width) * int(spec.height)
@@ -179,16 +217,16 @@ class CellAccumulator:
         return int(zs.size)
 
     def finalize(self) -> tuple[np.ndarray, np.ndarray]:
-        """Return (values 2-D float64, valid mask); empty cells are zero + False."""
+        """Return (values 2-D float64, valid mask); invalid entries are undefined."""
         if self.cell_stat == "min":
             assert self._min is not None
             values = self._min
             valid = np.isfinite(values)
-            values = np.where(valid, values, 0.0)
         else:
             assert self._sum is not None and self._counts is not None
             valid = self._counts > 0
-            values = np.divide(self._sum, self._counts, out=np.zeros_like(self._sum), where=valid)
+            values = self._sum
+            np.divide(values, self._counts, out=values, where=valid)
         shape = (self.spec.height, self.spec.width)
         return values.reshape(shape), valid.reshape(shape)
 
@@ -209,7 +247,7 @@ def _crop_to_valid(
         height=r1 - r0 + 1,
     )
     window = (slice(r0, r1 + 1), slice(c0, c1 + 1))
-    return values[window].copy(), valid[window].copy(), cropped
+    return values[window], valid[window], cropped
 
 
 def _fill_nearest(
@@ -218,23 +256,28 @@ def _fill_nearest(
     if iterations <= 0 or valid.all() or not valid.any():
         return values, valid
     height, width = values.shape
-    cur_values, cur_valid = values.copy(), valid.copy()
+    cur_values, cur_valid = values, valid
+    offsets = [(dr, dc) for dr in (-1, 0, 1) for dc in (-1, 0, 1) if not (dr == 0 and dc == 0)]
+    regions = []
+    for dr, dc in offsets:
+        rows = slice(max(0, -dr), min(height, height - dr))
+        cols = slice(max(0, -dc), min(width, width - dc))
+        src_rows = slice(rows.start + dr, rows.stop + dr)
+        src_cols = slice(cols.start + dc, cols.stop + dc)
+        regions.append(((src_rows, src_cols), (rows, cols)))
     for _ in range(iterations):
-        padded_v = np.pad(cur_valid, 1, constant_values=False)
-        padded_z = np.pad(cur_values, 1, constant_values=0.0)
-        filled = cur_valid.copy()
         result = cur_values.copy()
-        for dr in (-1, 0, 1):
-            for dc in (-1, 0, 1):
-                if dr == 0 and dc == 0:
-                    continue
-                neighbor_v = padded_v[1 + dr : 1 + dr + height, 1 + dc : 1 + dc + width]
-                neighbor_z = padded_z[1 + dr : 1 + dr + height, 1 + dc : 1 + dc + width]
-                take = (~filled) & neighbor_v
-                if np.any(take):
-                    result[take] = neighbor_z[take]
-                    filled |= take
-        if np.array_equal(filled, cur_valid):
+        filled = cur_valid.copy()
+        changed = False
+        for src, dst in regions:
+            neighbor_v = cur_valid[src]
+            take = (~filled[dst]) & neighbor_v
+            if np.any(take):
+                dst_values = result[dst]
+                dst_values[take] = cur_values[src][take]
+                filled[dst] |= take
+                changed = True
+        if not changed:
             break
         cur_values, cur_valid = result, filled
     return cur_values, cur_valid
@@ -250,14 +293,15 @@ def grid_from_accumulator(
     if params.empty_fill == "nearest":
         values, valid = _fill_nearest(values, valid, params.max_fill_iterations)
     values, valid, cropped = _crop_to_valid(values, valid, spec)
-    data = np.where(valid, values, params.nodata).astype(np.float32)
+    data = np.full(values.shape, params.nodata, dtype=np.float32)
+    np.copyto(data, values, where=valid, casting="unsafe")
     return RasterGrid(
         data=data,
         spec=cropped,
         nodata=params.nodata,
         cell_stat=params.cell_stat,
         point_count=acc.point_count,
-        filled_cells=int(valid.sum()),
+        filled_cells=int(np.count_nonzero(valid)),
     )
 
 
@@ -268,6 +312,7 @@ def build_grid(
     params: RasterizeParams,
     *,
     bounds: tuple[float, float, float, float] | None = None,
+    memory_budget_bytes: int | None = None,
 ) -> RasterGrid:
     """Rasterize in-memory point arrays into a RasterGrid (used by tuning/preview)."""
     xs = np.asarray(x, dtype=np.float64).ravel()
@@ -280,6 +325,6 @@ def build_grid(
     if bounds is None:
         bounds = (float(xs.min()), float(ys.min()), float(xs.max()), float(ys.max()))
     spec = grid_spec_for_bounds(*bounds, params.grid_step)
-    acc = CellAccumulator(spec, params.cell_stat)
+    acc = CellAccumulator(spec, params.cell_stat, memory_budget_bytes=memory_budget_bytes)
     acc.add(xs, ys, zs)
     return grid_from_accumulator(acc, spec, params)

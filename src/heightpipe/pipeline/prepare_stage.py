@@ -22,15 +22,18 @@ from heightpipe.geo.inspect import (
 )
 from heightpipe.geo.nodata import nodata_issue
 from heightpipe.geo.stats import ElevationRange, dataset_elevation_range
+from heightpipe.geo.stats_cache import RasterStatsCache
 from heightpipe.geo.vrt import build_source_vrt
 from heightpipe.geo.warp import warp_to_mercator
 from heightpipe.lidar.discover import LidarInfo, discover_lidar, inspect_las
 from heightpipe.lidar.options import LidarOptions
 from heightpipe.lidar.rasterize import RasterizeResult, rasterize_lidar_files
 from heightpipe.pipeline.prepare_helpers import (
+    build_prepare_signature,
     prepare_working_file,
     reset_dem_dir,
     resolve_crs,
+    stats_cache_key,
     warped_resolution_and_zoom,
 )
 from heightpipe.pipeline.progress_tracker import WeightedProgress
@@ -69,9 +72,10 @@ class PrepareResult:
     files: tuple[RasterInfo, ...]
     lidar_files: tuple[LidarInfo, ...] = ()
     lidar_rasters: tuple[RasterizeResult, ...] = ()
+    resume_signature: dict[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        data: dict[str, Any] = {
             "name": self.name,
             "source_dir": str(self.source_dir),
             "work_dir": str(self.work_dir),
@@ -91,6 +95,9 @@ class PrepareResult:
             "lidar_files": [info.to_dict() for info in self.lidar_files],
             "lidar_rasters": [result.to_dict() for result in self.lidar_rasters],
         }
+        if self.resume_signature is not None:
+            data["resume_signature"] = dict(self.resume_signature)
+        return data
 
     def to_summary_dict(self, limit: int = SUMMARY_LIMIT) -> dict[str, Any]:
         """Lightweight payload summary: counts + first N items + dataset.json path."""
@@ -242,6 +249,7 @@ def prepare_dataset(
 
     prog.emit("preparing working copies")
     working_files: list[Path] = []
+    cache_keys: list[str] = []
     fixes = {"projection": 0, "flip": 0, "nodata": 0}
     warnings: list[str] = []
     total_work = len(inspection.files)
@@ -251,6 +259,7 @@ def prepare_dataset(
             info, index, fixed_dir, epsg_override=epsg, nodata_value=nodata_value
         )
         working_files.append(working)
+        cache_keys.append(stats_cache_key(info, applied, nodata_value))
         for item in applied:
             fixes[item] = fixes.get(item, 0) + 1
         if nodata_value is None and nodata_issue(info) is not None:
@@ -274,13 +283,19 @@ def prepare_dataset(
     def _on_stats(event: ProgressEvent) -> None:
         prog.set_done(stats_base + event.done, event.message)
 
-    elevation = dataset_elevation_range(
-        working_files,
-        feet_to_metres=feet_to_metres,
-        progress=_on_stats,
-        cancel_token=cancel_token,
-        stage=STAGE_NAME,
-    )
+    stats_cache = RasterStatsCache.load(work)
+    try:
+        elevation = dataset_elevation_range(
+            working_files,
+            feet_to_metres=feet_to_metres,
+            progress=_on_stats,
+            cancel_token=cancel_token,
+            stage=STAGE_NAME,
+            cache=stats_cache,
+            cache_keys=cache_keys,
+        )
+    finally:
+        stats_cache.save()
     resolution_m, suggested_zoom = warped_resolution_and_zoom(dem_vrt, bounds)
     chosen_zoom = suggested_zoom if zoom is None else int(zoom)
     if not 0 <= chosen_zoom <= 22:
@@ -307,6 +322,16 @@ def prepare_dataset(
         files=inspection.files,
         lidar_files=lidar_infos,
         lidar_rasters=lidar_rasters,
+        resume_signature=build_prepare_signature(
+            source,
+            source_files=[*raster_paths, *lidar_paths],
+            epsg=epsg,
+            nodata_value=nodata_value,
+            feet_to_metres=feet_to_metres,
+            zoom=zoom,
+            lidar_options=lidar_options,
+            has_lidar=bool(lidar_infos),
+        ),
     )
     prog.emit("writing dataset.json")
     write_json_atomic(result.dataset_json, result.to_dict())

@@ -127,13 +127,22 @@ def read_sample(
     max_points: int = DEFAULT_MAX_SAMPLE_POINTS,
     chunk_size: int = DEFAULT_CHUNK_SIZE,
 ) -> PointSample:
-    """Read the points inside area (streaming) and deterministically subsample."""
+    """Stream points inside area and keep a deterministic bounded reservoir of max_points.
+
+    Memory stays bounded by max_points (+ one chunk) instead of collecting every point in the
+    area first; the reservoir uses fixed-seed random priorities so repeated calls return the
+    same subsample.
+    """
     if max_points < 1:
         raise LidarError(f"max_points must be >= 1, got {max_points}")
-    xs: list[np.ndarray] = []
-    ys: list[np.ndarray] = []
-    zs: list[np.ndarray] = []
-    classes: list[np.ndarray] = []
+    rng = np.random.default_rng(0x5EED)
+    res_x = np.empty(0, dtype=np.float64)
+    res_y = np.empty(0, dtype=np.float64)
+    res_z = np.empty(0, dtype=np.float64)
+    res_cls = np.empty(0, dtype=np.uint8)
+    res_keys = np.empty(0, dtype=np.float64)
+    res_idx = np.empty(0, dtype=np.int64)
+    total = 0
     for chunk in iter_point_chunks(path, chunk_size=chunk_size):
         inside = (
             (chunk.x >= area.min_x)
@@ -141,30 +150,42 @@ def read_sample(
             & (chunk.y >= area.min_y)
             & (chunk.y <= area.max_y)
         )
-        if np.any(inside):
-            xs.append(chunk.x[inside])
-            ys.append(chunk.y[inside])
-            zs.append(chunk.z[inside])
-            classes.append(chunk.classification[inside])
-    if not xs:
+        if not np.any(inside):
+            continue
+        bx = chunk.x[inside]
+        by = chunk.y[inside]
+        bz = chunk.z[inside]
+        bcls = chunk.classification[inside]
+        n = int(bx.size)
+        start = total
+        total += n
+        keys = rng.random(n)
+        if total <= max_points:
+            res_x = np.concatenate([res_x, bx])
+            res_y = np.concatenate([res_y, by])
+            res_z = np.concatenate([res_z, bz])
+            res_cls = np.concatenate([res_cls, bcls])
+            res_keys = np.concatenate([res_keys, keys])
+            continue
+        if res_idx.size == 0:
+            res_idx = np.arange(res_x.size, dtype=np.int64)
+        idx = np.arange(start, start + n, dtype=np.int64)
+        all_x = np.concatenate([res_x, bx])
+        all_y = np.concatenate([res_y, by])
+        all_z = np.concatenate([res_z, bz])
+        all_cls = np.concatenate([res_cls, bcls])
+        all_keys = np.concatenate([res_keys, keys])
+        all_idx = np.concatenate([res_idx, idx])
+        if all_keys.size > max_points:
+            keep = np.argpartition(all_keys, max_points - 1)[:max_points]
+            all_x, all_y, all_z = all_x[keep], all_y[keep], all_z[keep]
+            all_cls, all_keys, all_idx = all_cls[keep], all_keys[keep], all_idx[keep]
+        order = np.argsort(all_idx)
+        res_x, res_y, res_z = all_x[order], all_y[order], all_z[order]
+        res_cls, res_keys, res_idx = all_cls[order], all_keys[order], all_idx[order]
+    if total == 0:
         return _empty_sample(0)
-    sample = PointSample(
-        x=np.concatenate(xs),
-        y=np.concatenate(ys),
-        z=np.concatenate(zs),
-        classification=np.concatenate(classes),
-        total_in_area=int(sum(arr.size for arr in classes)),
-    )
-    if sample.point_count <= max_points:
-        return sample
-    picks = np.linspace(0, sample.point_count - 1, max_points).astype(np.int64)
-    return PointSample(
-        x=sample.x[picks],
-        y=sample.y[picks],
-        z=sample.z[picks],
-        classification=sample.classification[picks],
-        total_in_area=sample.total_in_area,
-    )
+    return PointSample(x=res_x, y=res_y, z=res_z, classification=res_cls, total_in_area=total)
 
 
 def write_points_las(

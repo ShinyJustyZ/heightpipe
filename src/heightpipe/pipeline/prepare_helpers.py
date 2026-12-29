@@ -2,18 +2,21 @@
 
 from __future__ import annotations
 
+import hashlib
 import math
 import shutil
 from collections.abc import Sequence
 from pathlib import Path
+from typing import Any
 
 from heightpipe.core.errors import GeoError, MissingCRSError
 from heightpipe.core.models import Bounds
-from heightpipe.geo.crs import set_projection
+from heightpipe.geo.crs import set_projection_vrt
 from heightpipe.geo.fix_flip import fix_flip
 from heightpipe.geo.gdal_env import get_gdal
 from heightpipe.geo.inspect import RasterInfo
-from heightpipe.geo.nodata import set_nodata
+from heightpipe.geo.nodata import set_nodata_vrt
+from heightpipe.geo.stats_cache import source_identity
 from heightpipe.geo.zoom import suggest_zoom
 from heightpipe.util.atomic import atomic_write_text
 
@@ -103,31 +106,84 @@ def prepare_working_file(
     created: list[Path] = []
     fixes: list[str] = []
     try:
-        if need_proj:
-            assert epsg_override is not None
-            current = set_projection(
-                current, fixed_dir / f"{stem}_proj{info.path.suffix}", epsg_override
+        if need_flip:
+            current = fix_flip(
+                current,
+                fixed_dir / f"{stem}_northup.tif",
+                src_srs_epsg=epsg_override if need_proj else None,
             )
             created.append(current)
-            fixes.append("projection")
-        if need_flip:
-            current = fix_flip(current, fixed_dir / f"{stem}_northup.tif")
-            created.append(current)
             fixes.append("flip")
+        if need_proj:
+            if not need_flip:
+                assert epsg_override is not None
+                current = set_projection_vrt(current, fixed_dir / f"{stem}_proj.vrt", epsg_override)
+                created.append(current)
+            fixes.append("projection")
         if need_nodata:
             assert nodata_value is not None
-            current = set_nodata(current, fixed_dir / f"{stem}_nd{current.suffix}", nodata_value)
+            current = set_nodata_vrt(current, fixed_dir / f"{stem}_nd.vrt", nodata_value)
             created.append(current)
             fixes.append("nodata")
     except Exception:
         for path in created:
             path.unlink(missing_ok=True)
         raise
-    final = current
-    for path in created:
-        if path != final:
-            path.unlink(missing_ok=True)
-    return final, fixes
+    return current, fixes
+
+
+def stats_cache_key(info: RasterInfo, applied: Sequence[str], nodata_value: float | None) -> str:
+    """Cache key for elevation stats: source identity + which metadata fixes were applied."""
+    variant = ",".join(sorted(applied))
+    if "nodata" in applied and nodata_value is not None:
+        variant = f"{variant};nodata={float(nodata_value)!r}"
+    return source_identity(info.path, variant=variant)
+
+
+def source_fingerprint(paths: Sequence[Path | str]) -> str:
+    """Hash resolved source paths + size + mtime so resume notices changed sources."""
+    digest = hashlib.sha1()
+    ordered = sorted(paths, key=lambda p: str(p).lower())
+    for raw in ordered:
+        path = Path(raw)
+        try:
+            stat = path.stat()
+            size, mtime_ns = int(stat.st_size), int(stat.st_mtime_ns)
+        except OSError:
+            size, mtime_ns = -1, -1
+        digest.update(f"{path.resolve()}|{size}|{mtime_ns}\n".encode())
+    return digest.hexdigest()
+
+
+def build_prepare_signature(
+    source_dir: Path | str,
+    *,
+    source_files: Sequence[Path | str],
+    epsg: int | None,
+    nodata_value: float | None,
+    feet_to_metres: bool,
+    zoom: int | None,
+    lidar_options: Any | None,
+    has_lidar: bool = False,
+) -> dict[str, Any]:
+    """Describe the prepare request so `run --resume` can reuse a matching prepared DEM."""
+    effective_options = None
+    if has_lidar:
+        if lidar_options is None:
+            from heightpipe.lidar.options import LidarOptions
+
+            lidar_options = LidarOptions()
+        effective_options = lidar_options.to_dict()
+    return {
+        "version": 1,
+        "source_dir": str(Path(source_dir).resolve()),
+        "source_fingerprint": source_fingerprint(source_files),
+        "epsg": None if epsg is None else int(epsg),
+        "nodata_value": None if nodata_value is None else float(nodata_value),
+        "feet_to_metres": bool(feet_to_metres),
+        "requested_zoom": None if zoom is None else int(zoom),
+        "lidar_options": effective_options,
+    }
 
 
 def warped_resolution_and_zoom(dem_vrt: Path, bounds: Bounds) -> tuple[float, int]:
@@ -150,8 +206,11 @@ def warped_resolution_and_zoom(dem_vrt: Path, bounds: Bounds) -> tuple[float, in
 __all__ = [
     "DEM_DIRNAME",
     "WORK_MARKER",
+    "build_prepare_signature",
     "prepare_working_file",
     "reset_dem_dir",
     "resolve_crs",
+    "source_fingerprint",
+    "stats_cache_key",
     "warped_resolution_and_zoom",
 ]

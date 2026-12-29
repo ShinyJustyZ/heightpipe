@@ -10,6 +10,7 @@ from heightpipe.core.events import CancelToken
 from heightpipe.geo.footprint import extent_from_geotransform, tile_range_for_mercator_bounds
 from heightpipe.geo.gdal_env import get_gdal
 from heightpipe.geo.inspect import inspect_raster
+from heightpipe.pipeline.prepare_resume import load_prepared_for_resume
 from heightpipe.pipeline.prepare_stage import prepare_dataset
 from heightpipe.util.jsonio import read_json
 
@@ -77,6 +78,53 @@ def test_prepare_end_to_end_produces_3857_vrt_bounds_and_zoom(make_geotiff, tmp_
     after = {p.name: p.read_bytes() for p in source_dir.iterdir()}
     assert after == before, "source folder must not be modified by prepare"
     assert (work / "dem" / ".heightpipe_work").is_file()
+
+
+def test_resume_load_reuses_matching_prepare_and_rejects_changes(make_geotiff, tmp_path):
+    import os
+
+    source_dir = tmp_path / "source"
+    source = make_geotiff(
+        source_dir / "dem.tif",
+        np.arange(100, 200, dtype="float32").reshape(10, 10),
+        epsg=4326,
+        nodata=-9999.0,
+        geotransform=(11.8, 0.01, 0.0, 57.8, 0.0, -0.01),
+    )
+    work = tmp_path / "work"
+    first = prepare_dataset(source_dir, work, name="resume", zoom=8)
+    resumed = load_prepared_for_resume(work, source_dir, zoom=8)
+    assert resumed is not None
+    assert resumed.name == "resume" and resumed.zoom == 8
+    assert resumed.dem_vrt == first.dem_vrt and resumed.bounds == first.bounds
+    assert resumed.elevation == first.elevation
+    assert resumed.dataset_json == first.dataset_json
+    assert resumed.working_files == first.working_files
+    assert resumed.to_dict()["files"][0]["path"] == str(source)
+
+    assert load_prepared_for_resume(work, source_dir, zoom=7) is None
+    assert load_prepared_for_resume(work, source_dir, zoom=8, feet_to_metres=True) is None
+    assert load_prepared_for_resume(work, source_dir, zoom=8, nodata_value=-1.0) is None
+    stat = source.stat()
+    os.utime(source, (stat.st_atime, stat.st_mtime + 5))
+    assert load_prepared_for_resume(work, source_dir, zoom=8) is None
+
+
+def test_resume_load_ignores_legacy_dataset_json_without_signature(make_geotiff, tmp_path):
+    source_dir = tmp_path / "source"
+    make_geotiff(
+        source_dir / "dem.tif",
+        np.arange(100, 200, dtype="float32").reshape(10, 10),
+        epsg=4326,
+        nodata=-9999.0,
+        geotransform=(11.8, 0.01, 0.0, 57.8, 0.0, -0.01),
+    )
+    work = tmp_path / "work"
+    result = prepare_dataset(source_dir, work, name="legacy")
+    payload = read_json(result.dataset_json)
+    payload.pop("resume_signature")
+    result.dataset_json.write_text(__import__("json").dumps(payload), encoding="utf-8")
+    assert load_prepared_for_resume(work, source_dir) is None
 
 
 def test_prepare_cancel_stops_inside_per_file_loop(make_geotiff, tmp_path):

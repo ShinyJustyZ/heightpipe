@@ -79,6 +79,29 @@ def test_run_pipeline_png_and_qet1_layout_and_bounds(make_geotiff, tmp_path):
     assert not list((out / "DemoQ").rglob("*.png"))
 
 
+def test_run_resume_reuses_matching_prepared_dem(make_geotiff, tmp_path, monkeypatch):
+    source = _make_source(make_geotiff, tmp_path)
+    out = tmp_path / "out_resume"
+    settings = Settings(output_format="png", workers=1)
+    first = run_pipeline(source, out, None, settings, name="Resume", zoom=8)
+    assert first.ok and first.verify is not None and first.verify.ok
+    import heightpipe.pipeline.orchestrator as orchestrator
+
+    real_prepare = orchestrator.prepare_dataset
+    calls: list[int] = []
+
+    def counting_prepare(*args, **kwargs):
+        calls.append(1)
+        return real_prepare(*args, **kwargs)
+
+    monkeypatch.setattr(orchestrator, "prepare_dataset", counting_prepare)
+    second = run_pipeline(source, out, None, settings, name="Resume", zoom=8, resume=True)
+    assert second.ok and calls == []
+    assert second.prepare.dem_vrt == first.prepare.dem_vrt
+    third = run_pipeline(source, out, None, settings, name="Resume", zoom=7, resume=True)
+    assert third.ok and len(calls) == 1 and third.prepare.zoom == 7
+
+
 def test_dry_run_writes_no_dataset_and_failed_tiling_writes_no_bounds(make_geotiff, tmp_path):
     source = _make_source(make_geotiff, tmp_path)
     out = tmp_path / "dry"

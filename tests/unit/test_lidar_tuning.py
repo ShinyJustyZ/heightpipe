@@ -82,6 +82,20 @@ def test_read_sample_filters_area_and_subsamples(make_las, tmp_path):
         read_sample(path, area, max_points=0)
 
 
+def test_read_sample_reservoir_stays_bounded_across_chunks(make_las, tmp_path):
+    xs, ys, zs, classes = _terrain_cloud(16)
+    path = make_las(tmp_path / "big.las", xs, ys, zs, classification=classes)
+    area = SampleArea(500000.0, 6500000.0, 500016.0, 6500016.0)
+    first = read_sample(path, area, max_points=25, chunk_size=17)
+    second = read_sample(path, area, max_points=25, chunk_size=17)
+    assert first.total_in_area == len(classes)
+    assert first.point_count == 25
+    assert first.x.tolist() == second.x.tolist() and first.z.tolist() == second.z.tolist()
+    assert len(set(first.z.tolist())) > 1, "reservoir must not just keep the first 25 points"
+    full = read_sample(path, area, max_points=len(classes) + 10, chunk_size=17)
+    assert full.point_count == full.total_in_area == len(classes)
+
+
 def test_write_points_las_roundtrip_with_optional_crs(make_las, tmp_path):
     xs, ys, zs, classes = _terrain_cloud(2)
     source = make_las(tmp_path / "source.las", xs, ys, zs, classification=classes)
@@ -142,6 +156,26 @@ def test_build_tuning_request_uses_las_bounds(make_las, tmp_path):
             area=request.area,
             variants=(TuningVariant(name="a"), TuningVariant(name="a")),
         ).validate()
+
+
+def test_run_tuning_reuses_preloaded_sample(make_las, tmp_path, monkeypatch):
+    xs, ys, zs, classes = _terrain_cloud(5)
+    path = make_las(tmp_path / "cloud.las", xs, ys, zs, classification=classes)
+    area = SampleArea(500000.0, 6500000.0, 500005.0, 6500005.0)
+    sample = read_sample(path, area, chunk_size=10)
+    request = TuningRequest(
+        source_path=path,
+        area=area,
+        variants=(TuningVariant(name="ground", engine="laspy"),),
+    )
+
+    def fail_read(*_args, **_kwargs):
+        raise AssertionError("run_tuning must reuse the preloaded sample")
+
+    monkeypatch.setattr("heightpipe.lidar.tuning.read_sample", fail_read)
+    result = run_tuning(request, sample=sample)
+    assert result.sample_points == sample.point_count
+    assert result.results[0].ok is True and result.results[0].grid is not None
 
 
 def test_run_tuning_classified_and_fake_external_backend(make_las, tmp_path):

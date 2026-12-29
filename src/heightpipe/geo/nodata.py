@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import os
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -32,6 +33,36 @@ def nodata_issue(info: RasterInfo) -> str | None:
 def needs_nodata_fix(info: RasterInfo) -> bool:
     """True when the raster is missing a usable NoData value."""
     return nodata_issue(info) is not None
+
+
+def set_nodata_vrt(src: Path | str, dst: Path | str, value: float) -> Path:
+    """Write a tiny VRT wrapper at dst overriding the NoData value without copying pixels."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"nodata value must be a number, got {value!r}")
+    if math.isinf(float(value)):
+        raise ValueError(f"nodata value must be finite or NaN, got {value!r}")
+    source, target = Path(src), Path(dst)
+    if source.resolve() == target.resolve():
+        raise GeoError(
+            f"refusing to modify the source raster in place: {source}; use a working copy"
+        )
+    gdal = get_gdal()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp = target.with_name(f".{target.stem}.nodata-vrt.vrt")
+    try:
+        options = gdal.TranslateOptions(format="VRT", noData=str(float(value)))
+        ds = gdal.Translate(str(tmp), str(source), options=options)
+        if ds is None:
+            raise GeoError(f"failed to create NoData VRT {target} for {source}")
+        ds.FlushCache()
+        ds = None
+        os.replace(tmp, target)
+    except RuntimeError as exc:
+        tmp.unlink(missing_ok=True)
+        raise GeoError(
+            f"failed to set NoData={value} via VRT for {source} ({target}): {exc}"
+        ) from exc
+    return target
 
 
 def set_nodata(

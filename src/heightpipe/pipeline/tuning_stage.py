@@ -217,6 +217,7 @@ def run_tuning_job(
         external_runner=external_runner,
         progress=_map_inner,
         cancel_token=cancel_token,
+        sample=sample,
     )
     after = inner_result.results[0]
     return TuningJobResult(
