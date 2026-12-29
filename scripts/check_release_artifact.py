@@ -179,12 +179,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("zip_path", type=Path)
     parser.add_argument("--version", required=True)
     parser.add_argument("--username", default=getpass.getuser())
+    parser.add_argument("--skip-builder-identity", action="store_true")
     parser.add_argument("--forbid", action="append", default=[], metavar="VALUE")
     args = parser.parse_args(argv)
     errors = validate(
         args.zip_path,
         version=args.version,
-        username=args.username,
+        username="" if args.skip_builder_identity else args.username,
         forbidden=args.forbid,
     )
     if errors:

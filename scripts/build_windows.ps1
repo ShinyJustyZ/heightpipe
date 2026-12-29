@@ -94,7 +94,7 @@ $checker = Join-Path $root "scripts\check_release_artifact.py"
 $checkArgs = @($checker, $zipPath, "--version", $version)
 if ($env:CI -eq "true") {
     # Hosted runners are ephemeral and third-party wheels embed the runner profile.
-    $checkArgs += @("--username", "")
+    $checkArgs += @("--skip-builder-identity")
     Write-Host "CI build: skipping builder-specific username/profile checks."
 } else {
     $checkArgs += @("--username", $env:USERNAME, "--forbid", $env:USERPROFILE, "--forbid", $root)
