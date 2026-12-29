@@ -7,44 +7,124 @@ on:
       - "v*"
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  windows-app:
+  build:
     runs-on: windows-latest
 
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+        with:
+          fetch-depth: 0
+
+      - name: Validate release tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $tag = "${{ github.ref_name }}"
+          $line = Select-String -Path pyproject.toml -Pattern '^version\s*=\s*"([^"]+)"' |
+            Select-Object -First 1
+          if (-not $line) { throw "Could not read the project version from pyproject.toml." }
+          $version = $line.Matches[0].Groups[1].Value
+          if ($tag -ne "v$version") {
+            throw "Tag $tag does not match the pyproject.toml version v$version."
+          }
+          git fetch --no-tags origin "+refs/heads/main:refs/remotes/origin/main"
+          if ($LASTEXITCODE -ne 0) { throw "Could not fetch main from origin." }
+          $head = (git rev-parse HEAD).Trim()
+          $main = (git rev-parse refs/remotes/origin/main).Trim()
+          if ($head -ne $main) {
+            throw "Tag $tag points to $head, but main is at $main. Tag the current main commit."
+          }
+          Write-Host "Release $tag matches HeightPipe $version at $head."
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v5
+        uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86  # v5
         with:
           enable-cache: false
 
       - name: Set up project environment
         shell: pwsh
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: powershell -ExecutionPolicy Bypass -File scripts\setup_windows.ps1
 
-      - name: Install PyInstaller
+      - name: Install test and build tools
         shell: pwsh
-        run: uv pip install --python .venv\Scripts\python.exe pyinstaller
+        run: uv pip install --python .venv\Scripts\python.exe pytest ruff pyinstaller
 
-      - name: Build packaged Windows app
+      - name: Run tests and lint
+        shell: pwsh
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          $ErrorActionPreference = "Stop"
+          .venv\Scripts\python.exe -m pytest -q
+          if ($LASTEXITCODE -ne 0) { throw "pytest failed." }
+          .venv\Scripts\python.exe -m ruff check src tests scripts\check_release_artifact.py
+          if ($LASTEXITCODE -ne 0) { throw "ruff check failed." }
+          .venv\Scripts\python.exe -m ruff format --check src tests scripts\check_release_artifact.py
+          if ($LASTEXITCODE -ne 0) { throw "ruff format check failed." }
+
+      - name: Build and validate packaged Windows app
         shell: pwsh
         run: powershell -ExecutionPolicy Bypass -File scripts\build_windows.ps1 -DistDir dist
 
-      - name: Upload build artifact
-        uses: actions/upload-artifact@v4
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         with:
           name: HeightPipe-windows-x64
-          path: dist/HeightPipe-windows-x64.zip
+          path: |
+            dist/HeightPipe-windows-x64.zip
+            dist/SHA256SUMS.txt
+          retention-days: 14
 
-      - name: Publish GitHub release
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
+  draft-release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Check out release notes
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
         with:
-          files: dist/HeightPipe-windows-x64.zip
-          generate_release_notes: true
+          persist-credentials: false
+
+      - name: Download build artifacts
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
+        with:
+          name: HeightPipe-windows-x64
+          path: artifacts
+
+      - name: Verify checksum
+        working-directory: artifacts
+        run: sha256sum --check --strict SHA256SUMS.txt
+
+      - name: Create draft GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          notes=".github/release-notes/${TAG}.md"
+          if [ ! -f "$notes" ]; then
+            echo "::error::Missing curated release notes: $notes"
+            exit 1
+          fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "::error::A release for $TAG already exists; refusing to overwrite it."
+            exit 1
+          fi
+          gh release create "$TAG" \
+            artifacts/HeightPipe-windows-x64.zip \
+            artifacts/SHA256SUMS.txt \
+            --draft \
+            --verify-tag \
+            --title "HeightPipe $TAG" \
+            --notes-file "$notes"
+          echo "Draft created. Download and inspect the ZIP, smoke-test it, then publish manually."

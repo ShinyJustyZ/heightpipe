@@ -25,6 +25,7 @@ from heightpipe.config import settings as settings_io
 from heightpipe.config.settings import Settings
 from heightpipe.core.errors import ConfigError
 from heightpipe.core.logging_setup import configure_logging
+from heightpipe.gui.basemap_request import package_version
 from heightpipe.gui.pages.inspect_page import InspectPage
 from heightpipe.gui.pages.lidar_page import LidarPage
 from heightpipe.gui.pages.preview_page import PreviewPage
@@ -435,7 +436,7 @@ class MainWindow(QMainWindow):
 
     def _show_about(self) -> None:
         message = (
-            "HeightPipe 0.1.0\n\n"
+            f"HeightPipe {package_version()}\n\n"
             "Turns height rasters (GeoTIFF/IMG) and classified LiDAR (LAS/LAZ) into "
             "web-mercator elevation tiles for Terra++ / TerraPlusMinus custom terrain "
             "datasets.\n\n"

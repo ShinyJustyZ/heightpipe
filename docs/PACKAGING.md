@@ -136,10 +136,23 @@ runtime imports (`PySide6.QtNetwork`, `laspy`, `lazrs`). The result is
 `dist\HeightPipe-windows-x64.zip` for distribution. `packaging/entry_cli.py` is
 available if you also want a frozen headless CLI executable.
 
-The GitHub Actions workflow `.github/workflows/windows-release.yml` runs the
-same setup and build on a Windows runner. A manual run uploads the ZIP as a
-build artifact; pushing a `v*` tag also creates/updates the GitHub release with
-the ZIP attached.
+The script stages PyInstaller output in a clean directory, bundles the
+`heightpipe` package metadata (`--copy-metadata`) so the About dialog and
+basemap User-Agent report the installed version, and validates the resulting
+ZIP with `scripts/check_release_artifact.py`. Validation rejects stray run
+outputs/work directories, local builder paths, possible credentials, and a
+missing or mismatched package version; only then does the script copy
+`dist\HeightPipe\` and write `dist\HeightPipe-windows-x64.zip` plus
+`dist\SHA256SUMS.txt`. The similar-looking `packaging\entry_cli.py` is available
+if you also want a frozen headless CLI executable.
+
+The GitHub Actions workflow `.github/workflows/windows-release.yml` runs tests
+and lint, then the same clean build and archive validation on a Windows runner.
+A manual run uploads the ZIP and checksum as a build artifact. Pushing a `v*`
+tag that matches the `pyproject.toml` version and the current `main` commit
+builds the artifacts and creates a **draft** GitHub release with curated notes
+from `.github/release-notes/v<version>.md`; a maintainer inspects and
+smoke-tests the draft before publishing it manually.
 
 Checklist / gotchas for a frozen build:
 
@@ -165,8 +178,9 @@ Checklist / gotchas for a frozen build:
 - **CLI**: use a separate entry point for the headless CLI
   (`from heightpipe.cli import main; raise SystemExit(main())`), or invoke
   `python -m heightpipe.cli` on non-frozen installs.
-- **Versioning**: the package version lives in `pyproject.toml`; `heightpipe
-  --version` is not wired to package metadata yet.
+- **Versioning**: the package version lives in `pyproject.toml`. The GUI About
+  dialog and basemap User-Agent read installed package metadata; the frozen
+  bundle includes it through `--copy-metadata heightpipe`.
 
 ## 4. Release checklist
 
@@ -176,10 +190,16 @@ Checklist / gotchas for a frozen build:
    output formats (separate `--name`s) and verify each output.
 3. Confirm `git status` contains only source, tests, docs and assets — no
    outputs, rasters, point clouds, virtual environments or build artefacts.
-4. Bump `version` in `pyproject.toml`, tag `vX.Y.Z`, and build the sdist/wheel
-   (`python -m build`) or PyInstaller bundle. Check the wheel includes
-   `gui/assets/*.svg` and `docs/`.
-5. Smoke-test the built artifact on a clean machine without the development
-   virtual environment: the GUI opens, and `inspect`/`run`/`verify` work in PNG
-   and QET1 modes.
-6. Write release notes from the merged changes.
+4. Bump `version` in `pyproject.toml`, add `.github/release-notes/vX.Y.Z.md`,
+   push `main`, and push the matching tag. Confirm the tag equals the current
+   `main` commit.
+5. Let the workflow run tests/lint, build, and validate the ZIP; it creates a
+   **draft** release. Confirm the workflow's tests, archive validation, and
+   SHA-256 check passed.
+6. Download the draft's ZIP and `SHA256SUMS.txt`, verify the checksum, inspect
+   the archive for stray files, and smoke-test the extracted package without
+   the development virtual environment: the GUI opens and the source install
+   handles `inspect`/`run`/`verify` in PNG and QET1 modes.
+7. Review the curated draft notes and publish the draft manually. Never upload
+   a ZIP from your local `dist/` folder.
+8. After publishing, verify the release page and downloaded asset checksum.

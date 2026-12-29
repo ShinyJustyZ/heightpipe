@@ -156,18 +156,28 @@ to `dist\HeightPipe-windows-x64.zip` for distribution. Users extract the ZIP
 and double-click `HeightPipe.exe`. No Python, GDAL or PySide6 installation is
 needed on their machine.
 
-Publishing a release: push a version tag (for example `v0.1.0`). The GitHub
-Actions workflow `.github/workflows/windows-release.yml` builds the same ZIP on
-a Windows runner and attaches it to the GitHub release; manual runs of the
-workflow (Actions → Build Windows app → Run workflow) upload it as a build
-artifact instead.
+Publishing a release:
+
+1. Set `version` in `pyproject.toml` and add curated notes at
+   `.github/release-notes/v<version>.md`.
+2. Push `main`, then push the matching tag (for example `v0.2.0`) pointing at
+   the current `main` commit.
+3. The GitHub Actions workflow `.github/workflows/windows-release.yml` checks
+   that the tag matches the package version and `main`, runs tests/lint, builds
+   and validates a fresh ZIP, and creates a **draft** GitHub release with the
+   ZIP and `SHA256SUMS.txt`. It never publishes automatically.
+4. Download the draft's ZIP, inspect and smoke-test it, then publish the draft
+   manually. A manual workflow run (Actions → Build Windows app → Run workflow)
+   on `main` builds and uploads the ZIP as a workflow artifact without creating
+   a release.
 
 Notes:
 
 - The build is not code-signed, so Windows SmartScreen may show a warning on
   other machines.
 - Rebuild the package after code changes. Build output in `dist/` is
-  git-ignored and should not be committed.
+  git-ignored and should not be committed or uploaded from your own machine;
+  publish the CI-built artifact from the draft release.
 - For packaging details and PyInstaller gotchas see
   [`docs/PACKAGING.md`](docs/PACKAGING.md).
 

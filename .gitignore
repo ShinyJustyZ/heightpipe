@@ -21,6 +21,9 @@ out/
 *.aux.xml
 tmp/
 
+# Local release log and git-history notes (never published)
+RELEASES.local.md
+
 # OS / editors
 Thumbs.db
 .DS_Store
